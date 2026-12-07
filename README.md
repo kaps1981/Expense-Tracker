@@ -19,6 +19,8 @@ iPhone home screen like an app, works offline, and syncs to your own free Supaba
 - **Search and filter** by text, category, dates and amount.
 - **Your data**: export to CSV, download a backup, restore it. Currency, dark mode, week start day.
 - **Vercel Supabase integration**: its variable names (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` and similar) work too. A "Local only" badge next to the title means the build had no Supabase settings.
+- **Family household**: everyone who joins your household with its invite code sees and adds to the same
+  expenses, categories, budgets and recurring items; each expense shows who added it. The theme stays per phone.
 - **Sync and offline**: your data lives in Supabase (private to your account by row level security) and a copy stays
   on the phone, so the app opens and records expenses without a connection and syncs when it is back.
 
@@ -32,6 +34,8 @@ iPhone home screen like an app, works offline, and syncs to your own free Supaba
    closest to you, keep the **Free** plan, and create it. Wait a minute while it starts.
 3. Open **SQL Editor**, click **New query**, paste the whole content of [`supabase/schema.sql`](supabase/schema.sql)
    and click **Run**. It should say "Success. No rows returned".
+   Then do the same with [`supabase/002_households.sql`](supabase/002_households.sql) (family households). Both
+   are safe to run again.
 4. Open **Project Settings > API** (or the **Connect** button) and copy two values:
    - the **Project URL** (`https://xxxx.supabase.co`)
    - the **anon public** key (newer projects call it the **publishable** key, `sb_publishable_...`). This key is meant
@@ -58,6 +62,16 @@ Optional: to skip the confirmation email, turn off **Confirm email** in **Authen
 
 Open the Vercel URL in **Safari**, tap **Share**, then **Add to Home Screen**. Open it from the home screen, tap
 **Create an account**, and start adding expenses.
+
+### 5. Add your family
+
+1. On first sign in the app asks you to **create a household** (or join one).
+2. Open **More > Household** and tap **Share** to send the invite link and code.
+3. Each person opens the link, taps **Create an account**, signs in, enters their name and the **invite code**,
+   and taps **Join household**.
+
+**New invite code** makes the old code stop working. **Leave household** removes you; when the last person leaves,
+the household and its data are deleted.
 
 ## Good to know
 
