@@ -113,7 +113,7 @@ function groupedRows(list,limit){const sorted=[...list].sort((a,b)=>b.date.local
 
 function render(){applyTheme();
   $('#title').textContent={home:'Expenses',trends:'Trends',budgets:'Budgets',more:'More'}[UI.tab];paintSync();
-  if(UI.loading&&UI.tab==='home'){$('#view').innerHTML=`<div class="card empty"><div class="em">☁️</div><p>${esc(UI.loadMsg||'Loading your data…')}</p></div>`;return}
+  if(UI.loading&&UI.tab==='home'){$('#view').innerHTML=`<div class="card empty"><div class="em">${UI.loadMsg?'⚠️':'☁️'}</div><p style="white-space:pre-line">${esc(UI.loadMsg||'Loading your data…')}</p>${UI.loadMsg?'<button class="btn primary block" data-act="syncNow">Try again</button><div style="height:8px"></div><button class="btn block" data-act="signOut">Sign out</button>':''}</div>`;return}
   document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('on',b.dataset.arg===UI.tab));
   $('#view').innerHTML={home:renderHome,trends:renderTrends,budgets:renderBudgets,more:renderMore}[UI.tab]()}
 
@@ -423,7 +423,7 @@ document.addEventListener('click',e=>{
     case'csv':exportCsv();break;case'backup':backup();break;case'restore':restore();break;
     case'sample':loadSample();break;
     case'unsample':{const snap=JSON.stringify(S);S.expenses=S.expenses.filter(x=>!x.sample);commit();toast('Sample data removed',snap);break}
-    case'syncNow':if(sync){syncRefresh().then(ok=>toast(ok?'Up to date':syncText()))}break;
+    case'syncNow':if(sync){if(UI.loading){UI.loadMsg='';render()}syncRefresh().then(ok=>toast(ok?'Up to date':syncText()))}break;
     case'signOut':signOut();break;
     case'erase':if(confirm('Erase all expenses, categories, budgets and settings on this device?')){const snap=JSON.stringify(S);S=defaultState();commit();toast('Everything erased',snap)}break;
   }});
@@ -437,7 +437,7 @@ document.addEventListener('keydown',e=>{const ov=[...document.querySelectorAll('
 let lastDay=today();document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible')return;syncRefresh();const n=genRecurring();if(today()!==lastDay){if(UI.anchor===lastDay)UI.anchor=today();lastDay=today()}render();if(n)toast(`${n} recurring expense${n>1?'s':''} added`)});
 
 /* ---------- boot ---------- */
-function syncText(){return{local:'Local mode',syncing:'Syncing…',synced:'All changes saved',offline:'Offline: changes are saved on this phone and sync when you are back online',error:'Sync problem: '+(syncErr||'try again later')}[syncState]||''}
+function syncText(){return{local:'Local mode',syncing:'Syncing…',synced:'All changes saved',offline:'Offline: changes are saved on this phone and sync when you are back online',error:'Sync problem: '+(explainError(syncErr)||'try again later')}[syncState]||''}
 function paintSync(){const b=$('#syncBadge');if(!b)return;const show=syncState==='offline'||syncState==='error';b.hidden=!show;b.textContent=syncState==='offline'?'Offline':'Sync issue';b.className='badge'+(syncState==='error'?' bad':'');b.title=syncText()}
 
 /* ---------- account ---------- */
@@ -476,7 +476,11 @@ function startUser(user){if(account&&account.id===user.id)return;account=user;hi
     onStatus(s,e){syncState=s;syncErr=e?String(e.message||e):'';paintSync();if(UI.tab==='more'&&!document.querySelector('.overlay'))render()}});
   sync.start().then(afterStart);
 }
-function afterStart(ok){if(!ok&&UI.loading){UI.loadMsg='No connection. Connect to the internet to load your data.';render();return false}
+function explainError(m){m=String(m||'');
+  if(/schema cache|does not exist|relation|PGRST20[25]|404/i.test(m))return'The database tables are missing. In Supabase, open SQL Editor and run the setup SQL (supabase/schema.sql), then tap Try again.';
+  if(/api key|apikey|JWT|401|403|permission|unauthori/i.test(m))return'Supabase refused the key. Check VITE_SUPABASE_ANON_KEY in Vercel (use the publishable or anon key, not the secret one) and redeploy.';
+  return m}
+function afterStart(ok){if(!ok&&UI.loading){UI.loadMsg=syncState==='offline'?'Could not reach Supabase. Check your internet connection.\nIf you are online, check VITE_SUPABASE_URL in Vercel.\n('+syncErr+')':'Could not load your data.\n'+explainError(syncErr)+(explainError(syncErr)!==syncErr?'\n('+syncErr+')':'');render();return false}
   UI.loading=false;UI.loadMsg='';const n=genRecurring();render();if(n)toast(`${n} recurring expense${n>1?'s':''} added`);return ok}
 function syncRefresh(){if(!sync)return Promise.resolve(false);return UI.loading?sync.start().then(afterStart):sync.refresh()}
 async function signOut(){if(sync&&sync.pending&&!confirm('Some changes have not reached the server yet and will be lost. Sign out anyway?'))return;

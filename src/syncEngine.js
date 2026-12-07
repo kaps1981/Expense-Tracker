@@ -86,11 +86,13 @@ async function fetchAll(client, table, order) {
 }
 
 /** Everything the signed-in user has on the server. RLS limits every read to their own rows. */
-export async function fetchRemote(client) {
-  const [cats, recs, exps, prefs] = await Promise.all([
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('Network timeout')), ms))]);
+
+export async function fetchRemote(client, ms = 20000) {
+  const [cats, recs, exps, prefs] = await withTimeout(Promise.all([
     fetchAll(client, 'categories', 'id'), fetchAll(client, 'recurring', 'id'), fetchAll(client, 'expenses', 'id'),
     client.from('preferences').select('*').limit(1).then(ok),
-  ]);
+  ]), ms);
   return { categories: cats.map(rowToCat), recurring: recs.map(rowToRec), expenses: exps.map(rowToExp),
     prefs: prefs.data[0] || null };
 }
