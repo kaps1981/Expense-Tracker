@@ -438,7 +438,7 @@ let lastDay=today();document.addEventListener('visibilitychange',()=>{if(documen
 
 /* ---------- boot ---------- */
 function syncText(){return{local:'Local mode',syncing:'Syncing…',synced:'All changes saved',offline:'Offline: changes are saved on this phone and sync when you are back online',error:'Sync problem: '+(explainError(syncErr)||'try again later')}[syncState]||''}
-function paintSync(){const b=$('#syncBadge');if(!b)return;const show=syncState==='offline'||syncState==='error';b.hidden=!show;b.textContent=syncState==='offline'?'Offline':'Sync issue';b.className='badge'+(syncState==='error'?' bad':'');b.title=syncText()}
+function paintSync(){const b=$('#syncBadge');if(!b)return;const show=syncState==='offline'||syncState==='error'||syncState==='local';b.hidden=!show;b.textContent=syncState==='offline'?'Offline':syncState==='local'?'Local only':'Sync issue';b.className='badge'+(syncState==='error'?' bad':'');b.title=syncText()}
 
 /* ---------- account ---------- */
 function showAuth(mode,msg,isErr){let el=$('#auth');if(!el){el=document.createElement('div');el.id='auth';document.body.append(el)}
