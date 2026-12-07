@@ -30,7 +30,7 @@ function load(){try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&Array.is
 let S=load();
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('Could not save on this device: storage is full')}if(sync)sync.schedule()}
 let sync=null,account=null,syncState=cloudEnabled?'syncing':'local',syncErr='';
-const UI={loading:false,tab:'home',period:'month',anchor:today(),listLimit:40,trendGran:'month',trendCat:'all',barSel:null,moverMode:'mom',budgetAnchor:today(),lastDate:null};
+const UI={members:[],household:null,retry:null,loading:false,tab:'home',period:'month',anchor:today(),listLimit:40,trendGran:'month',trendCat:'all',barSel:null,moverMode:'mom',budgetAnchor:today(),lastDate:null};
 
 const catById=id=>S.categories.find(c=>c.id===id)||{id,name:'Unknown',icon:'❔',color:'#94a3b8'};
 const activeCats=()=>S.categories.filter(c=>!c.archived).sort((a,b)=>a.order-b.order);
@@ -85,7 +85,7 @@ function occ(r,k){const s=parse(r.start);if(r.freq==='weekly')return addDays(s,7
 function nextCount(r){let k=0;const t=today();while(k<5000&&iso(occ(r,k))<=t)k++;return k}
 function genRecurring(){const t=today();let added=0;
   for(const r of S.recurring){if(!r.active)continue;r.count=r.count||0;let g=0;
-    while(g++<1000){const d=iso(occ(r,r.count));if(d>t)break;S.expenses.push({id:`${r.id}:${r.gen||0}:${r.count}`,amount:r.amount,catId:r.catId,date:d,note:r.note||'',pay:r.pay||'',tags:[],recurringId:r.id,created:Date.now()});r.count++;added++}}
+    while(g++<1000){const d=iso(occ(r,r.count));if(d>t)break;S.expenses.push({id:`${r.id}:${r.gen||0}:${r.count}`,by:r.by,amount:r.amount,catId:r.catId,date:d,note:r.note||'',pay:r.pay||'',tags:[],recurringId:r.id,created:Date.now()});r.count++;added++}}
   if(added)save();return added}
 
 /* ---------- rendering ---------- */
@@ -104,7 +104,7 @@ function barChart(data,sel,interactive){const W=340,H=150,top=8,bot=20,n=data.le
   if(avg>0){const y=H-bot-avg/max*(H-top-bot);s+=`<line class="avg" x1="0" x2="${W}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" pointer-events="none"/>`}
   return s+'</svg>'}
 function expRow(x,showDate){const c=catById(x.catId);const t=today();
-  const meta=[showDate?dayLabel(x.date):'',x.note,x.pay,(x.tags||[]).map(t=>'#'+t).join(' ')].filter(Boolean).map(esc).join(' · ');
+  const meta=[showDate?dayLabel(x.date):'',whoAdded(x.by),x.note,x.pay,(x.tags||[]).map(t=>'#'+t).join(' ')].filter(Boolean).map(esc).join(' · ');
   return`<button class="row" data-act="edit" data-arg="${x.id}"><span class="bubble" style="--c:${c.color}">${c.icon}</span><span class="grow"><span class="t1">${esc(c.name)}${x.recurringId?'<span class="badge">↻</span>':''}${x.date>t?'<span class="badge blue">upcoming</span>':''}</span>${meta?`<span class="t2">${meta}</span>`:''}</span><span class="amt">${money(x.amount)}</span></button>`}
 function groupedRows(list,limit){const sorted=[...list].sort((a,b)=>b.date.localeCompare(a.date)||(b.created||0)-(a.created||0));const shown=sorted.slice(0,limit);
   const days={};for(const x of sorted)days[x.date]=(days[x.date]||0)+x.amount;let h='',cur=null;
@@ -194,7 +194,7 @@ function renderMore(){const st=S.settings;const nRec=S.recurring.length,nCat=act
   const sw=(k,on)=>`<label class="switch"><input type="checkbox" data-set="${k}" ${on?'checked':''}><i></i></label>`;
   const acct=cloudEnabled&&account?`<div class="list-h">Account</div><div class="card" style="padding:4px 16px">
    <div class="setrow"><span class="grow"><span class="t1">${esc(account.email||'')}</span><span class="t2">${esc(syncText())}</span></span><button class="linkbtn" data-act="syncNow">Sync now</button></div>
-   <button class="setrow" data-act="signOut"><span style="color:var(--danger)">Sign out</span><span></span></button></div>`:'';
+   <button class="setrow" data-act="signOut"><span style="color:var(--danger)">Sign out</span><span></span></button></div>`+householdCard():'';
   return acct+`<div class="list-h">Manage</div><div class="card" style="padding:4px 16px">
    <button class="setrow" data-act="cats"><span>🗂️ Categories</span><span class="chev">${nCat} ›</span></button>
    <button class="setrow" data-act="recurring"><span>🔁 Recurring expenses</span><span class="chev">${nRec} ›</span></button>
@@ -257,7 +257,7 @@ function openExpense(ex){
     const submit=again=>{const a=parseFloat(st.amount);if(!st.catId)return err('Pick a category');if(!(a>0))return err('Enter an amount');
       if(!S.settings.allowFuture&&st.date>today())return err('Future dates are turned off in settings');
       const snap=JSON.stringify(S);const data={amount:Math.round(a*100)/100,catId:st.catId,date:st.date,note:st.note.trim(),pay:st.pay,tags:st.tags.split(',').map(s=>s.trim()).filter(Boolean)};
-      if(ex){Object.assign(S.expenses.find(x=>x.id===ex.id)||{},data,{updated:Date.now()})}else S.expenses.push({id:uid(),...data,created:Date.now()});
+      if(ex){Object.assign(S.expenses.find(x=>x.id===ex.id)||{},data,{updated:Date.now()})}else S.expenses.push({id:uid(),by:me(),...data,created:Date.now()});
       UI.lastDate=st.date;commit();
       const c=catById(st.catId);let msg=ex?'Expense updated':`${money(data.amount)} · ${c.name} saved`;
       const bs=budgetStatus(st.date).find(b=>b.id===st.catId);if(bs){const p=bs.spent/bs.limit;if(p>=1)msg+=` · over ${c.name} budget`;else if(p>=.8)msg+=` · ${pctTxt(p)} of budget`}
@@ -320,7 +320,7 @@ function openCatEdit(id){const c=id?catById(id):null;const st=c?{name:c.name,ico
       if(S.categories.some(x=>x.id!==id&&x.name.toLowerCase()===name.toLowerCase())){sh.querySelector('#err').textContent='That name is already used';return}
       const arch=sh.querySelector('#carch');
       if(c)Object.assign(S.categories.find(x=>x.id===id),{name,icon:st.icon,color:st.color,archived:arch?arch.checked:false});
-      else S.categories.push({id:uid(),name,icon:st.icon,color:st.color,order:Math.max(-1,...S.categories.map(x=>x.order))+1,archived:false});
+      else S.categories.push({id:uid(),by:me(),name,icon:st.icon,color:st.color,order:Math.max(-1,...S.categories.map(x=>x.order))+1,archived:false});
       commit();toast(c?'Category saved':'Category added');close()};
     const del=sh.querySelector('#cdel');if(del)del.onclick=()=>{const snap=JSON.stringify(S);S.categories=S.categories.filter(x=>x.id!==id);delete S.budgets.cats[id];commit();toast('Category deleted',snap);close()}}})}
 
@@ -346,7 +346,7 @@ function openRecEdit(id){const r=id?S.recurring.find(x=>x.id===id):null;
       if(!st.catId)return er('Pick a category');if(!(a>0))return er('Enter an amount');if(!start)return er('Pick the first date');
       const snap=JSON.stringify(S);const note=sh.querySelector('#rnote').value.trim();let added=0;
       if(r){const changed=r.start!==start||r.freq!==st.freq;Object.assign(r,{catId:st.catId,amount:Math.round(a*100)/100,note,freq:st.freq,start,active:sh.querySelector('#ract').checked});if(changed){r.count=nextCount(r);r.gen=(r.gen||0)+1}added=genRecurring()}
-      else{S.recurring.push({id:uid(),catId:st.catId,amount:Math.round(a*100)/100,note,freq:st.freq,start,pay:'',active:true,count:0,gen:0});added=genRecurring()}
+      else{S.recurring.push({id:uid(),by:me(),catId:st.catId,amount:Math.round(a*100)/100,note,freq:st.freq,start,pay:'',active:true,count:0,gen:0});added=genRecurring()}
       commit();toast(added?`Saved · ${added} past expense${added>1?'s':''} added`:'Recurring expense saved',snap);close()};
     const del=sh.querySelector('#rdel');if(del)del.onclick=()=>{const snap=JSON.stringify(S);S.recurring=S.recurring.filter(x=>x.id!==id);commit();toast('Rule deleted',snap);close()}}})}
 
@@ -425,11 +425,15 @@ document.addEventListener('click',e=>{
     case'unsample':{const snap=JSON.stringify(S);S.expenses=S.expenses.filter(x=>!x.sample);commit();toast('Sample data removed',snap);break}
     case'syncNow':if(sync){if(UI.loading){UI.loadMsg='';render()}syncRefresh().then(ok=>toast(ok?'Up to date':syncText()))}break;
     case'signOut':signOut();break;
-    case'erase':if(confirm('Erase all expenses, categories, budgets and settings on this device?')){const snap=JSON.stringify(S);S=defaultState();commit();toast('Everything erased',snap)}break;
+    case'hhShare':shareInvite();break;
+    case'hhRename':renameHousehold();break;
+    case'hhNewCode':newInviteCode();break;
+    case'hhLeave':leaveHousehold();break;
+    case'erase':if(confirm(UI.household?`Erase ALL expenses, categories, budgets and recurring items of "${UI.household.name}" for everyone in the household? This cannot be undone after you leave this screen.`:'Erase all expenses, categories, budgets and settings on this device?')){const snap=JSON.stringify(S);S=defaultState();commit();toast('Everything erased',snap)}break;
   }});
 document.addEventListener('change',e=>{const el=e.target;
   if(el.dataset.change==='trendCat'){UI.trendCat=el.value;UI.barSel=null;render();return}
-  const k=el.dataset.set;if(!k)return;let v=el.type==='checkbox'?el.checked:el.value;if(k==='weekStart')v=Number(v);S.settings[k]=v;commit()});
+  const k=el.dataset.set;if(!k)return;let v=el.type==='checkbox'?el.checked:el.value;if(k==='weekStart')v=Number(v);if(k==='theme')store.set('expenses.theme',v);S.settings[k]=v;commit()});
 document.addEventListener('keydown',e=>{const ov=[...document.querySelectorAll('.overlay')].filter(o=>!o._closing).pop();if(!ov)return;
   if(e.key==='Escape'){closeSheet(ov);return}
   const tag=(document.activeElement&&document.activeElement.tagName)||'';if(ov._keypad&&!/INPUT|SELECT|TEXTAREA/.test(tag)&&!e.metaKey&&!e.ctrlKey){if(/^[0-9.]$/.test(e.key)||e.key==='Backspace'||e.key==='Enter'){e.preventDefault();ov._keypad(e.key)}}});
@@ -466,26 +470,91 @@ function showAuth(mode,msg,isErr){let el=$('#auth');if(!el){el=document.createEl
 }
 function hideAuth(){const el=$('#auth');if(el)el.hidden=true}
 
-function startUser(user){if(account&&account.id===user.id)return;account=user;hideAuth();
-  KEY=`expenses.state.${user.id}`;const cached=store.get(KEY);S=load();UI.loading=!cached;render();
-  sync=createSyncEngine({client:supabase,uid:user.id,store,getState:()=>S,
+/* ---------- household ---------- */
+const me=()=>account?account.id:undefined;
+function memberName(id){if(!id)return'';if(account&&id===account.id)return'You';const m=(UI.members||[]).find(m=>m.user_id===id);if(!m)return'';return m.display_name||(m.email||'').split('@')[0]||'Member'}
+function whoAdded(id){return(UI.members||[]).length>1?memberName(id):''}
+function householdCard(){const h=UI.household;if(!h)return'';const ms=UI.members||[];
+  return`<div class="list-h">Household</div><div class="card" style="padding:4px 16px">
+   <button class="setrow" data-act="hhRename"><span class="grow"><span class="t1">🏠 ${esc(h.name)}</span><span class="t2">${ms.length} member${ms.length===1?'':'s'}</span></span><span class="chev">Rename ›</span></button>
+   <div class="setrow"><span class="grow"><span class="t1">Invite code: <b style="letter-spacing:.08em">${esc(h.join_code)}</b></span><span class="t2" style="white-space:normal">Family members open the app, create their own account and enter this code.</span></span><button class="linkbtn" data-act="hhShare">Share</button></div>
+   ${ms.map(m=>`<div class="setrow"><span class="grow"><span class="t1">${esc(m.user_id===me()?(m.display_name||'You')+' (you)':m.display_name||m.email)}</span><span class="t2">${esc(m.email)}${m.role==='owner'?' · created the household':''}</span></span></div>`).join('')}
+   <button class="setrow" data-act="hhNewCode"><span>New invite code<div class="t2">The old code stops working</div></span><span class="chev">›</span></button>
+   <button class="setrow" data-act="hhLeave"><span style="color:var(--danger)">Leave household</span><span></span></button></div>`}
+const rpcError=e=>{const m=String((e&&e.message)||e||'');if(/invalid_code/.test(m))return"That code doesn't match any household. Check it with the person who invited you.";if(/already_in_household/.test(m))return'You are already in a household.';return explainError(m)};
+
+async function fetchHousehold(){const r=await supabase.from('household_members').select('household_id,display_name,role,households(id,name,join_code)').eq('user_id',account.id);
+  if(r.error)throw r.error;const m=r.data[0];if(!m||!m.households)return null;return{id:m.households.id,name:m.households.name,join_code:m.households.join_code,role:m.role}}
+async function fetchMembers(){const r=await supabase.from('household_members').select('user_id,display_name,email,role,joined_at').order('joined_at');
+  if(!r.error){UI.members=r.data;if(UI.household)store.set(`expenses.hh.${account.id}`,{...UI.household,members:r.data})}}
+
+async function startUser(user){if(account&&account.id===user.id)return;account=user;hideAuth();UI.loading=true;UI.loadMsg='';render();
+  let hh;try{hh=await fetchHousehold()}catch(e){const c=store.get(`expenses.hh.${user.id}`);
+    if(c){UI.members=c.members||[];return startHousehold(user,c)}
+    syncState=isOffline(e)?'offline':'error';syncErr=String(e.message||e);afterStart(false);UI.retry=()=>{account=null;startUser(user)};return}
+  if(!hh)return showHousehold();
+  startHousehold(user,hh)}
+const isOffline=e=>/fetch|network|offline|load failed|timeout/i.test(String((e&&e.message)||e||''));
+
+function startHousehold(user,hh){UI.household={id:hh.id,name:hh.name,join_code:hh.join_code,role:hh.role};UI.retry=null;hideAuth();
+  store.set(`expenses.hh.${user.id}`,{...UI.household,members:UI.members||[]});
+  KEY=`expenses.state.${user.id}.${hh.id}`;const cached=store.get(KEY);S=load();S.settings.theme=store.get('expenses.theme')||S.settings.theme;UI.loading=!cached;render();
+  sync=createSyncEngine({client:supabase,uid:user.id,hid:hh.id,store,getState:()=>S,
     applyRemote(r){const d=defaultState();S=Object.assign(d,{categories:r.categories,expenses:r.expenses,recurring:r.recurring,
-      settings:Object.assign(d.settings,(r.prefs&&r.prefs.settings)||{}),budgets:Object.assign(d.budgets,(r.prefs&&r.prefs.budgets)||{})});
+      settings:Object.assign(d.settings,(r.prefs&&r.prefs.settings)||{},{theme:store.get('expenses.theme')||'system'}),budgets:Object.assign(d.budgets,(r.prefs&&r.prefs.budgets)||{})});
       store.set(KEY,S);UI.loading=false;render();refreshSheets();return S},
     isEmpty:r=>!r.categories.length&&!r.expenses.length&&!r.prefs,
     onStatus(s,e){syncState=s;syncErr=e?String(e.message||e):'';paintSync();if(UI.tab==='more'&&!document.querySelector('.overlay'))render()}});
+  fetchMembers().then(render);
   sync.start().then(afterStart);
 }
+
+function showHousehold(msg){let el=$('#auth');if(!el){el=document.createElement('div');el.id='auth';document.body.append(el)}el.hidden=false;UI.loading=false;
+  const name=(account&&account.email||'').split('@')[0];
+  el.innerHTML=`<div class="authbox"><div class="authlogo">🏠</div><h1>Your household</h1><p class="muted">Everyone in a household sees and adds to the same expenses.</p>
+   <input class="field" id="hname" placeholder="Your name (shown to your family)" maxlength="40" autocomplete="given-name" value="${esc(name.charAt(0).toUpperCase()+name.slice(1))}">
+   <div class="card" style="text-align:left;margin-top:16px"><h3>Join your family</h3><div class="t2" style="white-space:normal;margin:-4px 0 8px">Ask them for the invite code (in their app under More → Household).</div>
+    <input class="field" id="hcode" placeholder="Invite code" maxlength="12" autocapitalize="characters" autocomplete="off" style="text-transform:uppercase;letter-spacing:.08em"><button class="btn primary block" id="hjoin" style="margin-top:10px">Join household</button></div>
+   <div class="card" style="text-align:left"><h3>Or start a new one</h3>
+    <input class="field" id="hhn" placeholder="Household name, e.g. Somani family" maxlength="40" autocomplete="off"><button class="btn block" id="hcreate" style="margin-top:10px">Create household</button></div>
+   <div class="authmsg bad" role="status">${esc(msg||'')}</div>
+   <button class="linkbtn" id="hout">Sign out</button></div>`;
+  const q=s=>el.querySelector(s),say=m=>{q('.authmsg').textContent=m};
+  const go=async(btn,fn)=>{const dn=q('#hname').value.trim();if(!dn)return say('Enter your name first');btn.disabled=true;const t=btn.textContent;btn.textContent='One moment…';
+    const{data,error}=await fn(dn);btn.disabled=false;btn.textContent=t;
+    if(error){if(/already_in_household/.test(error.message)){const u=account;account=null;return startUser(u)}return say(rpcError(error))}
+    UI.members=[];startHousehold(account,{id:data.id,name:data.name,join_code:data.join_code,role:'member'});toast(`Welcome to ${data.name}`)};
+  q('#hjoin').onclick=e=>{const c=q('#hcode').value.trim();if(!c)return say('Enter the invite code');go(e.target,dn=>supabase.rpc('join_household',{p_code:c,p_display_name:dn}))};
+  q('#hcreate').onclick=e=>go(e.target,dn=>supabase.rpc('create_household',{p_name:q('#hhn').value.trim()||`${dn}'s household`,p_display_name:dn}));
+  q('#hout').onclick=()=>signOut()}
+
+async function shareInvite(){const h=UI.household;if(!h)return;const text=`Join "${h.name}" in our Expenses app: ${location.origin}\nCreate an account, then enter this invite code: ${h.join_code}`;
+  if(navigator.share){try{await navigator.share({title:'Join our household',text});return}catch(e){if(e&&e.name==='AbortError')return}}
+  try{await navigator.clipboard.writeText(text);toast('Invite copied. Paste it in a message')}catch(e){prompt('Copy this invite:',text)}}
+function renameHousehold(){const h=UI.household;openSheet(()=>`<div class="sheet-h"><button class="link l" data-close>Cancel</button><h2>Household name</h2><span class="r"></span></div>
+  <input class="field" id="hn" maxlength="40" value="${esc(h.name)}" autocomplete="off"><div class="actions"><button class="save" id="hns">Save</button></div><div class="err" id="err"></div>`,
+  {mount(sh,close){sh.querySelector('#hns').onclick=async()=>{const n=sh.querySelector('#hn').value.trim();if(!n){sh.querySelector('#err').textContent='Enter a name';return}
+    const{error}=await supabase.from('households').update({name:n}).eq('id',h.id);if(error){sh.querySelector('#err').textContent=rpcError(error);return}
+    h.name=n;store.set(`expenses.hh.${account.id}`,{...h,members:UI.members});render();toast('Household renamed');close()}}})}
+async function newInviteCode(){if(!confirm('Make a new invite code? The current code will stop working.'))return;const{data,error}=await supabase.rpc('new_join_code');
+  if(error)return toast(rpcError(error));UI.household.join_code=data;render();toast('New invite code ready')}
+async function leaveHousehold(){const h=UI.household;const alone=(UI.members||[]).length<=1;
+  if(!confirm(alone?`You are the only member of "${h.name}". Leaving DELETES the household and all its expenses for good.\n\nDownload a backup first if you want to keep them (More → Download backup).\n\nDelete everything and leave?`:`Leave "${h.name}"? You will no longer see its expenses. The others keep them.`))return;
+  const{error}=await supabase.rpc('leave_household');if(error)return toast(rpcError(error));
+  if(sync)sync.reset();localStorage.removeItem(KEY);store.del(`expenses.hh.${account.id}`);sync=null;UI.household=null;UI.members=[];KEY='expenses.app.v1';S=defaultState();UI.tab='home';render();showHousehold()}
+setInterval(()=>{if(document.visibilityState==='visible'&&sync&&!UI.loading&&!document.querySelector('.overlay'))syncRefresh()},30000);
+
 function explainError(m){m=String(m||'');
-  if(/schema cache|does not exist|relation|PGRST20[25]|404/i.test(m))return'The database tables are missing. In Supabase, open SQL Editor and run the setup SQL (supabase/schema.sql), then tap Try again.';
+  if(/household/i.test(m)&&/schema cache|does not exist|relation|PGRST20[25]|404|function/i.test(m))return'The household tables are missing. In Supabase, open SQL Editor and run supabase/002_households.sql, then tap Try again.';
+  if(/schema cache|does not exist|relation|PGRST20[25]|404/i.test(m))return'The database tables are missing. In Supabase, open SQL Editor and run supabase/schema.sql and then supabase/002_households.sql, then tap Try again.';
   if(/api key|apikey|JWT|401|403|permission|unauthori/i.test(m))return'Supabase refused the key. Check VITE_SUPABASE_ANON_KEY in Vercel (use the publishable or anon key, not the secret one) and redeploy.';
   return m}
 function afterStart(ok){if(!ok&&UI.loading){UI.loadMsg=syncState==='offline'?'Could not reach Supabase. Check your internet connection.\nIf you are online, check VITE_SUPABASE_URL in Vercel.\n('+syncErr+')':'Could not load your data.\n'+explainError(syncErr)+(explainError(syncErr)!==syncErr?'\n('+syncErr+')':'');render();return false}
   UI.loading=false;UI.loadMsg='';const n=genRecurring();render();if(n)toast(`${n} recurring expense${n>1?'s':''} added`);return ok}
-function syncRefresh(){if(!sync)return Promise.resolve(false);return UI.loading?sync.start().then(afterStart):sync.refresh()}
+function syncRefresh(){if(!sync){if(UI.retry)UI.retry();return Promise.resolve(false)}if(UI.household)fetchMembers().then(()=>{if(!document.querySelector('.overlay'))render()});return UI.loading?sync.start().then(afterStart):sync.refresh()}
 async function signOut(){if(sync&&sync.pending&&!confirm('Some changes have not reached the server yet and will be lost. Sign out anyway?'))return;
-  await supabase.auth.signOut().catch(()=>{});if(sync)sync.reset();localStorage.removeItem(KEY);
-  sync=null;account=null;KEY='expenses.app.v1';S=defaultState();UI.tab='home';render();showAuth('in','Signed out.')}
+  await supabase.auth.signOut().catch(()=>{});if(sync)sync.reset();localStorage.removeItem(KEY);if(account)store.del(`expenses.hh.${account.id}`);
+  sync=null;account=null;UI.household=null;UI.members=[];KEY='expenses.app.v1';S=defaultState();UI.tab='home';render();showAuth('in','Signed out.')}
 function openNewPassword(){openSheet(()=>`<div class="sheet-h"><span class="l"></span><h2>New password</h2><span class="r"></span></div>
   <input class="field" type="password" id="np" placeholder="New password (at least 8 characters)" autocomplete="new-password">
   <div class="actions"><button class="save" id="npsave">Save password</button></div><div class="err" id="err"></div>`,

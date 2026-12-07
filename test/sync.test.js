@@ -19,7 +19,7 @@ function fakeServer() {
           server.calls++;
           if (server.offline) return Promise.resolve(fail());
           for (const r of [].concat(rows)) { const e = check(t, r); if (e) return Promise.resolve(e); }
-          for (const r of [].concat(rows)) db[t].set(t === 'preferences' ? r.user_id : r.id, structuredClone(r));
+          for (const r of [].concat(rows)) db[t].set(t === 'preferences' ? r.household_id : r.id, structuredClone(r));
           return Promise.resolve({ error: null });
         },
         delete() {
@@ -34,7 +34,7 @@ function fakeServer() {
           } };
         },
         select() {
-          const rows = () => [...db[t].values()].sort((a, b) => String(a.id || a.user_id).localeCompare(String(b.id || b.user_id)));
+          const rows = () => [...db[t].values()].sort((a, b) => String(a.id || a.household_id).localeCompare(String(b.id || b.household_id)));
           const q = {
             order() { return q; },
             range(a, b) { return Promise.resolve(server.offline ? fail() : { data: rows().slice(a, b + 1), error: null }); },
@@ -58,7 +58,7 @@ function newState() {
 function device(server, uid = 'u1', initial = newState()) {
   const dev = { S: structuredClone(initial), statuses: [] };
   dev.engine = createSyncEngine({
-    client: server.client, uid, store: memStore(), getState: () => dev.S,
+    client: server.client, uid, hid: 'h1', store: memStore(), getState: () => dev.S,
     applyRemote(r) {
       dev.S = { ...newState(), categories: r.categories, expenses: r.expenses, recurring: r.recurring,
         settings: (r.prefs && r.prefs.settings) || {}, budgets: (r.prefs && r.prefs.budgets) || { overall: 0, cats: {} } };
@@ -101,7 +101,7 @@ test('only changes are sent: an edit sends one row, a delete removes one row', a
   assert.equal(srv.db.expenses.get('e1').amount, 120);
   a.S.expenses = a.S.expenses.filter(x => x.id !== 'e2'); await a.engine.push();
   assert.equal(srv.db.expenses.has('e2'), false);
-  assert.equal(diff(snapshotOf(a.S, 'u1'), a.S, 'u1').empty, true);
+  assert.equal(diff(snapshotOf(a.S, 'u1', 'h1'), a.S, 'u1', 'h1').empty, true);
 });
 
 test('changes made offline are sent once the connection is back', async () => {
@@ -159,4 +159,28 @@ test('a first load that fails offline uploads nothing', async () => {
   await b.engine.refresh();
   assert.equal(srv.db.categories.has('dup'), false);
   assert.equal(b.S.expenses.length, 1);
+});
+
+test('two members of one household share data, and each row keeps who created it', async () => {
+  const srv = fakeServer();
+  const a = device(srv, 'kapil'); await a.engine.start();
+  const b = device(srv, 'partner'); await b.engine.start();
+  b.S.expenses.push(exp('e1', 40)); await b.engine.push();
+  await a.engine.refresh();
+  assert.equal(a.S.expenses[0].by, 'partner');
+  a.S.expenses[0].amount = 45; await a.engine.push();
+  assert.equal(srv.db.expenses.get('e1').user_id, 'partner');
+  assert.equal(srv.db.expenses.get('e1').household_id, 'h1');
+  assert.equal(srv.db.expenses.get('e1').amount, 45);
+});
+
+test('the theme stays on the device and is not shared', async () => {
+  const srv = fakeServer();
+  const a = device(srv); await a.engine.start();
+  const before = srv.calls;
+  a.S.settings.theme = 'dark';
+  assert.equal(a.engine.pending, false);
+  await a.engine.push();
+  assert.equal(srv.calls, before);
+  assert.equal(srv.db.preferences.get('h1').settings.theme, undefined);
 });

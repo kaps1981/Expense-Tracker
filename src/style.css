@@ -151,3 +151,6 @@ label.fl{display:block;font-size:13px;font-weight:600;color:var(--muted);margin:
 .authmsg.bad{color:var(--danger)}
 .authmsg:empty{min-height:0;margin:0}
 #syncBadge[hidden]{display:none}
+#auth{align-items:flex-start}
+.authbox{margin:auto}
+.card .field{background:var(--bg)}
