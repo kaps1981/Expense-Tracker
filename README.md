@@ -18,6 +18,7 @@ iPhone home screen like an app, works offline, and syncs to your own free Supaba
 - **Recurring expenses**: weekly, monthly or yearly items that add themselves on their date.
 - **Search and filter** by text, category, dates and amount.
 - **Your data**: export to CSV, download a backup, restore it. Currency, dark mode, week start day.
+- **Vercel Supabase integration**: its variable names (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` and similar) work too. A "Local only" badge next to the title means the build had no Supabase settings.
 - **Sync and offline**: your data lives in Supabase (private to your account by row level security) and a copy stays
   on the phone, so the app opens and records expenses without a connection and syncs when it is back.
 
