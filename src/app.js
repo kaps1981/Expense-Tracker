@@ -523,6 +523,22 @@ function startHousehold(user,hh){UI.household={id:hh.id,name:hh.name,join_code:h
 
 function showHousehold(msg){let el=$('#auth');if(!el){el=document.createElement('div');el.id='auth';document.body.append(el)}el.hidden=false;UI.loading=false;
   const name=(account&&account.email||'').split('@')[0];
+  let invited=false;try{invited=!!sessionStorage.getItem('expenses.join')}catch(e){}
+  if(invited&&!el.dataset.full){
+    // Opened from a split group invite: skip the family question. A private household is made for this person's
+    // own expenses (they can join a family later from More > Household), and the group's join screen opens next.
+    el.innerHTML=`<div class="authbox"><div class="authlogo">👥</div><h1>You're invited</h1><p class="muted">A friend invited you to split expenses in a group. Enter your name to continue.</p>
+     <input class="field" id="hname" placeholder="Your name" maxlength="40" autocomplete="given-name" value="${esc(name.charAt(0).toUpperCase()+name.slice(1))}">
+     <button class="save" id="hcreate" style="margin-top:12px">Continue</button>
+     <div class="authmsg bad" role="status">${esc(msg||'')}</div>
+     <button class="linkbtn" id="hfull">I also want to join my family's household</button><button class="linkbtn" id="hout">Sign out</button></div>`;
+    const q=s=>el.querySelector(s);
+    q('#hfull').onclick=()=>{el.dataset.full='1';showHousehold()};q('#hout').onclick=()=>signOut();
+    q('#hcreate').onclick=async e=>{const dn=q('#hname').value.trim();if(!dn){q('.authmsg').textContent='Enter your name first';return}e.target.disabled=true;
+      const{data,error}=await supabase.rpc('create_household',{p_name:`${dn}'s expenses`,p_display_name:dn});e.target.disabled=false;
+      if(error){if(/already_in_household/.test(error.message)){const u=account;account=null;return startUser(u)}q('.authmsg').textContent=rpcError(error);return}
+      UI.members=[];setMode('split');startHousehold(account,{id:data.id,name:data.name,join_code:data.join_code,role:'owner'})};
+    return}
   el.innerHTML=`<div class="authbox"><div class="authlogo">🏠</div><h1>Your household</h1><p class="muted">Everyone in a household sees and adds to the same expenses.</p>
    <input class="field" id="hname" placeholder="Your name (shown to your family)" maxlength="40" autocomplete="given-name" value="${esc(name.charAt(0).toUpperCase()+name.slice(1))}">
    <div class="card" style="text-align:left;margin-top:16px"><h3>Join your family</h3><div class="t2" style="white-space:normal;margin:-4px 0 8px">Ask them for the invite code (in their app under More → Household).</div>

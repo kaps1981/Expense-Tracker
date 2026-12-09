@@ -143,6 +143,9 @@ function groupView(g) {
    <div class="gstats"><div><div class="k">Group spent</div><div class="v">${cm(spent(g), cur)}</div></div><div><div class="k">Your share</div><div class="v">${cm(myShare(g), cur)}</div></div></div>
    <div class="gbtns"><button class="btn primary" data-act="sp_settle" data-arg="${g.id}">Settle up</button><button class="btn" data-act="sp_add">＋ Expense</button><button class="btn" data-act="sp_share" data-arg="${g.id}">Share</button></div></div>`;
   h += C.seg('sp_gtab', [['expenses', 'Expenses'], ['balances', 'Balances'], ['stats', 'Stats'], ['people', 'People']], V.gtab);
+  // Friends who have not opened the app yet: one tap to send them the invite link.
+  const away = SS.local ? [] : live(g).filter(m => !m.user_id);
+  if (away.length) h += `<div class="card invitebar"><span class="grow t2" style="white-space:normal">${C.esc(away.slice(0, 3).map(m => m.name).join(', ') + (away.length > 3 ? ` and ${away.length - 3} more` : ''))} ${away.length > 1 ? 'are' : 'is'} not on the app yet. Send the link so they can add expenses too.</span><button class="btn primary" data-act="sp_invite" data-arg="${g.id}">Invite</button></div>`;
   if (V.gtab === 'balances') return h + balancesView(g, net);
   if (V.gtab === 'stats') return h + statsView(g);
   if (V.gtab === 'people') return h + peopleView(g, net);

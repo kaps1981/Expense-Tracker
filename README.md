@@ -24,7 +24,8 @@ iPhone home screen like an app, works offline, and syncs to your own free Supaba
 - **Split with friends** (menu ☰ > Split with friends): groups for trips, flats or dinners. Adding an expense is
   just how much, who paid, the date and who shared it (split equally; a note is optional). Balances, the fewest
   payments to settle up, pay with a UPI app, record a payment, stats per group, friends across groups, activity,
-  and an invite link: a friend opens it, signs in and taps their name. Kept apart from your household expenses.
+  and an invite link (group > People > Share invite, or the Invite button on the group): a friend opens it,
+  creates an account, enters their name and taps their own name in the group. No family household needed. Kept apart from your household expenses.
 - **Sync and offline**: your data lives in Supabase (private to your account by row level security) and a copy stays
   on the phone, so the app opens and records expenses without a connection and syncs when it is back.
 
