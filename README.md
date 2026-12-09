@@ -21,6 +21,10 @@ iPhone home screen like an app, works offline, and syncs to your own free Supaba
 - **Vercel Supabase integration**: its variable names (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` and similar) work too. A "Local only" badge next to the title means the build had no Supabase settings.
 - **Family household**: everyone who joins your household with its invite code sees and adds to the same
   expenses, categories, budgets and recurring items; each expense shows who added it. The theme stays per phone.
+- **Split with friends** (menu ☰ > Split with friends): groups for trips, flats or dinners. Adding an expense is
+  just how much, who paid, the date and who shared it (split equally; a note is optional). Balances, the fewest
+  payments to settle up, pay with a UPI app, record a payment, stats per group, friends across groups, activity,
+  and an invite link: a friend opens it, signs in and taps their name. Kept apart from your household expenses.
 - **Sync and offline**: your data lives in Supabase (private to your account by row level security) and a copy stays
   on the phone, so the app opens and records expenses without a connection and syncs when it is back.
 
@@ -34,8 +38,8 @@ iPhone home screen like an app, works offline, and syncs to your own free Supaba
    closest to you, keep the **Free** plan, and create it. Wait a minute while it starts.
 3. Open **SQL Editor**, click **New query**, paste the whole content of [`supabase/schema.sql`](supabase/schema.sql)
    and click **Run**. It should say "Success. No rows returned".
-   Then do the same with [`supabase/002_households.sql`](supabase/002_households.sql) (family households). Both
-   are safe to run again.
+   Then do the same with [`supabase/002_households.sql`](supabase/002_households.sql) (family households) and
+   [`supabase/003_split.sql`](supabase/003_split.sql) (split with friends). All are safe to run again.
 4. Open **Project Settings > API** (or the **Connect** button) and copy two values:
    - the **Project URL** (`https://xxxx.supabase.co`)
    - the **anon public** key (newer projects call it the **publishable** key, `sb_publishable_...`). This key is meant

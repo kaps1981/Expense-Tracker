@@ -1,5 +1,6 @@
 import { cloudEnabled, supabase, store } from './cloud.js';
 import { createSyncEngine } from './syncEngine.js';
+import { initSplit, startSplit, stopSplit, refreshSplit, splitPending, renderSplit, splitTitle, inGroup, splitAct, splitChange, openDrawer, SPLIT_TABS, IC, V as SV } from './split.js';
 
 /* ---------- constants ---------- */
 let KEY='expenses.app.v1';
@@ -30,7 +31,7 @@ function load(){try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&Array.is
 let S=load();
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('Could not save on this device: storage is full')}if(sync)sync.schedule()}
 let sync=null,account=null,syncState=cloudEnabled?'syncing':'local',syncErr='';
-const UI={members:[],household:null,retry:null,loading:false,tab:'home',period:'month',anchor:today(),listLimit:40,trendGran:'month',trendCat:'all',barSel:null,moverMode:'mom',budgetAnchor:today(),lastDate:null};
+const UI={mode:store.get('expenses.mode')==='split'?'split':'personal',members:[],household:null,retry:null,loading:false,tab:'home',period:'month',anchor:today(),listLimit:40,trendGran:'month',trendCat:'all',barSel:null,moverMode:'mom',budgetAnchor:today(),lastDate:null};
 
 const catById=id=>S.categories.find(c=>c.id===id)||{id,name:'Unknown',icon:'❔',color:'#94a3b8'};
 const activeCats=()=>S.categories.filter(c=>!c.archived).sort((a,b)=>a.order-b.order);
@@ -111,7 +112,15 @@ function groupedRows(list,limit){const sorted=[...list].sort((a,b)=>b.date.local
   for(const x of shown){if(x.date!==cur){cur=x.date;h+=`<div class="dayh"><span>${esc(dayLabel(x.date))}</span><span>${money(days[x.date])}</span></div>`}h+=expRow(x,false)}
   return{html:h,more:sorted.length-shown.length}}
 
-function render(){applyTheme();
+let PTABS='';
+// Top bar and tab bar follow the side the person is on: My expenses or Split with friends.
+function chrome(){const split=UI.mode==='split',back=split&&inGroup();const mb=$('#menuBtn');if(!mb)return;
+  mb.innerHTML=back?IC.back:IC.menu;mb.dataset.act=back?'sp_back':'menu';mb.setAttribute('aria-label',back?'Back to groups':'Menu');
+  $('#topR').innerHTML=split?(back?`<button class="iconbtn" data-act="sp_gset" aria-label="Group settings">${IC.gear}</button>`:''):`<button class="iconbtn" data-act="search" aria-label="Search">${IC.search}</button>`;
+  const tb=$('#tabbar');if(!PTABS)PTABS=tb.innerHTML;const want=split?'split':'personal';if(tb.dataset.kind!==want){tb.dataset.kind=want;tb.innerHTML=split?SPLIT_TABS:PTABS}}
+function setMode(m,tab){UI.mode=m;store.set('expenses.mode',m);if(tab)UI.tab=tab;render();scrollTo(0,0)}
+function render(){applyTheme();chrome();
+  if(UI.mode==='split'){$('#title').textContent=splitTitle();paintSync();document.querySelectorAll('#tabbar .tab').forEach(b=>b.classList.toggle('on',b.dataset.arg===SV.tab));$('#view').innerHTML=renderSplit();return}
   $('#title').textContent={home:'Expenses',trends:'Trends',budgets:'Budgets',more:'More'}[UI.tab];paintSync();
   if(UI.loading&&UI.tab==='home'){$('#view').innerHTML=`<div class="card empty"><div class="em">${UI.loadMsg?'⚠️':'☁️'}</div><p style="white-space:pre-line">${esc(UI.loadMsg||'Loading your data…')}</p>${UI.loadMsg?'<button class="btn primary block" data-act="syncNow">Try again</button><div style="height:8px"></div><button class="btn block" data-act="signOut">Sign out</button>':''}</div>`;return}
   document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('on',b.dataset.arg===UI.tab));
@@ -198,7 +207,8 @@ function renderMore(){const st=S.settings;const nRec=S.recurring.length,nCat=act
   return acct+`<div class="list-h">Manage</div><div class="card" style="padding:4px 16px">
    <button class="setrow" data-act="cats"><span>🗂️ Categories</span><span class="chev">${nCat} ›</span></button>
    <button class="setrow" data-act="recurring"><span>🔁 Recurring expenses</span><span class="chev">${nRec} ›</span></button>
-   <button class="setrow" data-act="search"><span>🔍 Search and filter</span><span class="chev">›</span></button></div>
+   <button class="setrow" data-act="search"><span>🔍 Search and filter</span><span class="chev">›</span></button>
+   <button class="setrow" data-act="goSplit"><span>👥 Split with friends</span><span class="chev">›</span></button></div>
   <div class="list-h">Settings</div><div class="card" style="padding:4px 16px">
    <div class="setrow"><span>Currency</span><select data-set="currency" aria-label="Currency">${CURRENCIES.map(([c,n])=>`<option value="${c}" ${st.currency===c?'selected':''}>${c} · ${n}</option>`).join('')}</select></div>
    <div class="setrow"><span>Appearance</span><select data-set="theme" aria-label="Appearance">${[['system','Match phone'],['light','Light'],['dark','Dark']].map(([v,l])=>`<option value="${v}" ${st.theme===v?'selected':''}>${l}</option>`).join('')}</select></div>
@@ -397,6 +407,7 @@ mq.addEventListener&&mq.addEventListener('change',applyTheme);
 document.addEventListener('click',e=>{
   const cl=e.target.closest('[data-close]');if(cl){closeSheet(cl.closest('.overlay'));return}
   const el=e.target.closest('[data-act]');if(!el)return;const a=el.dataset.act,arg=el.dataset.arg;
+  if(a==='menu'){openDrawer();return}if(a.startsWith('sp_')){splitAct(a,arg);return}if(a==='goSplit'){setMode('split');return}
   switch(a){
     case'tab':UI.tab=arg;render();scrollTo(0,0);break;
     case'period':UI.period=arg;UI.listLimit=40;render();break;
@@ -431,10 +442,10 @@ document.addEventListener('click',e=>{
     case'hhLeave':leaveHousehold();break;
     case'erase':if(confirm(UI.household?`Erase ALL expenses, categories, budgets and recurring items of "${UI.household.name}" for everyone in the household? This cannot be undone after you leave this screen.`:'Erase all expenses, categories, budgets and settings on this device?')){const snap=JSON.stringify(S);S=defaultState();commit();toast('Everything erased',snap)}break;
   }});
-document.addEventListener('change',e=>{const el=e.target;
+document.addEventListener('change',e=>{const el=e.target;if(splitChange(el))return;
   if(el.dataset.change==='trendCat'){UI.trendCat=el.value;UI.barSel=null;render();return}
   const k=el.dataset.set;if(!k)return;let v=el.type==='checkbox'?el.checked:el.value;if(k==='weekStart')v=Number(v);if(k==='theme')store.set('expenses.theme',v);S.settings[k]=v;commit()});
-document.addEventListener('keydown',e=>{const ov=[...document.querySelectorAll('.overlay')].filter(o=>!o._closing).pop();if(!ov)return;
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){const d=document.querySelector('.dov');if(d&&d._close){d._close();return}}const ov=[...document.querySelectorAll('.overlay')].filter(o=>!o._closing).pop();if(!ov)return;
   if(e.key==='Escape'){closeSheet(ov);return}
   const tag=(document.activeElement&&document.activeElement.tagName)||'';if(ov._keypad&&!/INPUT|SELECT|TEXTAREA/.test(tag)&&!e.metaKey&&!e.ctrlKey){if(/^[0-9.]$/.test(e.key)||e.key==='Backspace'||e.key==='Enter'){e.preventDefault();ov._keypad(e.key)}}});
 // roll date over at midnight and add due recurring items when the app comes back
@@ -507,6 +518,7 @@ function startHousehold(user,hh){UI.household={id:hh.id,name:hh.name,join_code:h
     onStatus(s,e){syncState=s;syncErr=e?String(e.message||e):'';paintSync();if(UI.tab==='more'&&!document.querySelector('.overlay'))render()}});
   fetchMembers().then(render);
   sync.start().then(afterStart);
+  startSplit({client:supabase,uid:user.id});
 }
 
 function showHousehold(msg){let el=$('#auth');if(!el){el=document.createElement('div');el.id='auth';document.body.append(el)}el.hidden=false;UI.loading=false;
@@ -551,18 +563,24 @@ function explainError(m){m=String(m||'');
   return m}
 function afterStart(ok){if(!ok&&UI.loading){UI.loadMsg=syncState==='offline'?'Could not reach Supabase. Check your internet connection.\nIf you are online, check VITE_SUPABASE_URL in Vercel.\n('+syncErr+')':'Could not load your data.\n'+explainError(syncErr)+(explainError(syncErr)!==syncErr?'\n('+syncErr+')':'');render();return false}
   UI.loading=false;UI.loadMsg='';const n=genRecurring();render();if(n)toast(`${n} recurring expense${n>1?'s':''} added`);return ok}
-function syncRefresh(){if(!sync){if(UI.retry)UI.retry();return Promise.resolve(false)}if(UI.household)fetchMembers().then(()=>{if(!document.querySelector('.overlay'))render()});return UI.loading?sync.start().then(afterStart):sync.refresh()}
-async function signOut(){if(sync&&sync.pending&&!confirm('Some changes have not reached the server yet and will be lost. Sign out anyway?'))return;
+function syncRefresh(){refreshSplit();if(!sync){if(UI.retry)UI.retry();return Promise.resolve(false)}if(UI.household)fetchMembers().then(()=>{if(!document.querySelector('.overlay'))render()});return UI.loading?sync.start().then(afterStart):sync.refresh()}
+async function signOut(){if(((sync&&sync.pending)||splitPending())&&!confirm('Some changes have not reached the server yet and will be lost. Sign out anyway?'))return;
   await supabase.auth.signOut().catch(()=>{});if(sync)sync.reset();localStorage.removeItem(KEY);if(account)store.del(`expenses.hh.${account.id}`);
-  sync=null;account=null;UI.household=null;UI.members=[];KEY='expenses.app.v1';S=defaultState();UI.tab='home';render();showAuth('in','Signed out.')}
+  stopSplit();sync=null;account=null;UI.household=null;UI.members=[];KEY='expenses.app.v1';S=defaultState();UI.tab='home';render();showAuth('in','Signed out.')}
 function openNewPassword(){openSheet(()=>`<div class="sheet-h"><span class="l"></span><h2>New password</h2><span class="r"></span></div>
   <input class="field" type="password" id="np" placeholder="New password (at least 8 characters)" autocomplete="new-password">
   <div class="actions"><button class="save" id="npsave">Save password</button></div><div class="err" id="err"></div>`,
   {mount(sh,close){sh.querySelector('#npsave').onclick=async()=>{const v=sh.querySelector('#np').value;if(v.length<8){sh.querySelector('#err').textContent='At least 8 characters';return}
     const{error}=await supabase.auth.updateUser({password:v});if(error){sh.querySelector('#err').textContent=error.message;return}toast('Password updated');close()}}})}
 
+function toastUndo(msg,undo){const t=$('#toast');t.innerHTML=`<span>${esc(msg)}</span><button>Undo</button>`;t.classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('show'),5000);
+  t.querySelector('button').onclick=()=>{undo();t.classList.remove('show')}}
+initSplit({esc,store,today,iso,parse,addDays,daysBetween,sd,dayLabel,seg,barChart,openSheet,closeSheet,refreshSheets,toast,toastUndo,download,CURRENCIES,
+  render:()=>render(),mode:()=>UI.mode,setMode,openPersonalAdd:()=>openExpense(),currency:()=>S.settings.currency,client:()=>supabase,
+  defaultName(){const m=(UI.members||[]).find(m=>account&&m.user_id===account.id);if(m&&m.display_name)return m.display_name;const n=(account&&account.email||'').split('@')[0];return n?n.charAt(0).toUpperCase()+n.slice(1):''}});
+try{const j=new URLSearchParams(location.search).get('join');if(j){sessionStorage.setItem('expenses.join',j);history.replaceState(null,'',location.pathname)}}catch(e){}
 async function boot(){
-  if(!cloudEnabled){syncState='local';genRecurring();render();return}
+  if(!cloudEnabled){syncState='local';genRecurring();startSplit({client:null});render();return}
   render();
   supabase.auth.onAuthStateChange((ev,session)=>{
     if(ev==='PASSWORD_RECOVERY'&&session){startUser(session.user);setTimeout(openNewPassword,400)}

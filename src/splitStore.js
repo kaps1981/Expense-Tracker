@@ -1,0 +1,127 @@
+// Split with friends: the data. Changes show at once on this phone, wait in an outbox when offline,
+// and are sent to Supabase in order. A refresh downloads every group you are in (row level security
+// limits it to yours) and lays any changes still waiting on top. Without Supabase it keeps data on this device.
+import { isNetwork } from './syncEngine.js';
+
+const TABLE = { groups: 'split_groups', members: 'split_members', expenses: 'split_expenses' };
+const FIELDS = {
+  groups: ['name', 'emoji', 'currency', 'join_code', 'simplify', 'archived'],
+  members: ['id', 'group_id', 'name', 'upi', 'left_group'],
+  expenses: ['id', 'group_id', 'kind', 'note', 'amount', 'expense_date', 'paid_by', 'shared_with', 'to_member', 'method'],
+};
+const pick = (row, keys) => Object.fromEntries(keys.filter(k => k in row).map(k => [k, row[k]]));
+const empty = () => ({ groups: [], members: [], expenses: [] });
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('Network timeout')), ms))]);
+const ok = res => { if (res && res.error) throw res.error; return res; };
+const uuid = () => (globalThis.crypto && crypto.randomUUID) ? crypto.randomUUID()
+  : 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => (Math.random() * 16 | 0).toString(16));
+
+async function fetchAll(client, table) {
+  const rows = [];
+  for (let from = 0; ; from += 1000) {
+    const res = ok(await client.from(table).select('*').order('id').range(from, from + 999));
+    rows.push(...res.data);
+    if (res.data.length < 1000) return rows;
+  }
+}
+
+/**
+ * ops: { t: 'groups'|'members'|'expenses', op: 'insert'|'update'|'upsert'|'delete', id, row }
+ * onChange(): data changed; onStatus(state, error): 'local' | 'syncing' | 'synced' | 'offline' | 'error'.
+ */
+export function createSplitStore({ client, uid, store, onChange = () => {}, onStatus = () => {} }) {
+  const local = !client;
+  const me = local ? 'local' : uid;
+  const KEY = local ? 'expenses.split.local' : `expenses.split.${uid}`, OUT = KEY + '.out';
+  let data = Object.assign(empty(), store.get(KEY) || {});
+  let out = store.get(OUT) || [];
+  let flushing = null, loaded = local || !!store.get(KEY), state = local ? 'local' : 'syncing', lastErr = null;
+  const status = (s, e) => { state = s; lastErr = e || null; onStatus(s, e); };
+  const persist = () => { store.set(KEY, data); store.set(OUT, out); };
+
+  function applyOp(d, o) {
+    const list = d[o.t], i = list.findIndex(r => r.id === o.id);
+    if (o.op === 'delete') { if (i >= 0) list.splice(i, 1); if (o.t === 'groups') { d.members = d.members.filter(m => m.group_id !== o.id); d.expenses = d.expenses.filter(x => x.group_id !== o.id); } return; }
+    if (i >= 0) list[i] = { ...list[i], ...o.row, id: o.id };
+    else if (o.op !== 'update') list.push({ ...o.row, id: o.id });
+  }
+
+  function write(ops) {
+    for (const o of ops) applyOp(data, o);
+    if (!local) out.push(...ops);
+    persist(); onChange();
+    if (!local) flush();
+  }
+
+  async function send(o) {
+    const q = client.from(TABLE[o.t]);
+    if (o.op === 'delete') return ok(await q.delete().eq('id', o.id));
+    const row = pick(o.row, FIELDS[o.t]);
+    if (o.op === 'update') { delete row.id; delete row.group_id; return ok(await q.update(row).eq('id', o.id)); }
+    if (o.op === 'insert') return ok(await q.insert({ ...row, id: o.id }));
+    return ok(await q.upsert({ ...row, id: o.id }, { onConflict: 'id' }));
+  }
+
+  // Send waiting changes one by one. A refused change (not a network problem) is dropped and reported,
+  // so one bad row never blocks the rest; the next refresh shows the server's version.
+  function flush() {
+    if (local) return Promise.resolve(true);
+    if (flushing) return flushing;
+    // Clear the lock in a .finally attached after the assignment: with nothing to send the body ends
+    // synchronously, and a finally inside it would run before `flushing` is set and never clear it.
+    const run = (async () => {
+      let refused = null;
+      try {
+        while (out.length) {
+          status('syncing');
+          try { await withTimeout(send(out[0]), 20000); }
+          catch (e) { if (isNetwork(e)) { status('offline', e); return false; } refused = e; }
+          out.shift(); persist();
+        }
+        if (refused) { status('error', refused); return false; }
+        status('synced'); return true;
+      } catch (e) { status('error', e); return false; }
+    })();
+    flushing = run.finally(() => { flushing = null; });
+    return flushing;
+  }
+
+  async function refresh() {
+    if (local) return true;
+    await flush();
+    if (out.length) return false;
+    status('syncing');
+    try {
+      const [groups, members, expenses] = await withTimeout(Promise.all(
+        [fetchAll(client, TABLE.groups), fetchAll(client, TABLE.members), fetchAll(client, TABLE.expenses)]), 20000);
+      const d = { groups, members, expenses: expenses.map(x => ({ ...x, amount: Number(x.amount) })) };
+      for (const o of out) applyOp(d, o);
+      data = d; loaded = true; persist(); status('synced'); onChange();
+      return true;
+    } catch (e) { status(isNetwork(e) ? 'offline' : 'error', e); return false; }
+  }
+
+  async function rpc(name, args) {
+    if (local) throw new Error('needs_cloud');
+    const { data: r, error } = await withTimeout(client.rpc(name, args), 20000);
+    if (error) throw error;
+    await refresh();
+    return r;
+  }
+
+  // Create a group with you and your friends' names.
+  async function createGroup({ name, emoji, currency, myName, others }) {
+    if (!local) return rpc('create_split_group', { p_name: name, p_emoji: emoji, p_currency: currency, p_my_name: myName, p_others: others });
+    const id = uuid();
+    data.groups.push({ id, name, emoji, currency, join_code: '', simplify: true, archived: false, created_by: me, created_at: new Date().toISOString() });
+    [[myName, me], ...others.map(n => [n, null])].forEach(([n, u], i) =>
+      data.members.push({ id: uuid(), group_id: id, name: n, user_id: u, upi: '', left_group: false, created_at: new Date(Date.now() + i).toISOString() }));
+    persist(); onChange(); return id;
+  }
+
+  return {
+    get data() { return data; }, get loaded() { return loaded; }, get state() { return state; }, get error() { return lastErr; },
+    get pending() { return out.length; }, local, me, uuid, write, flush, refresh, rpc, createGroup,
+    reset() { store.del(KEY); store.del(OUT); data = empty(); out = []; },
+  };
+}
