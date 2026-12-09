@@ -10,16 +10,18 @@ const FIELDS = {
   expenses: ['id', 'group_id', 'kind', 'note', 'amount', 'expense_date', 'paid_by', 'shared_with', 'to_member', 'method'],
 };
 const pick = (row, keys) => Object.fromEntries(keys.filter(k => k in row).map(k => [k, row[k]]));
-const empty = () => ({ groups: [], members: [], expenses: [] });
+const empty = () => ({ groups: [], members: [], expenses: [], activity: [] });
 const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('Network timeout')), ms))]);
 const ok = res => { if (res && res.error) throw res.error; return res; };
 const uuid = () => (globalThis.crypto && crypto.randomUUID) ? crypto.randomUUID()
   : 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => (Math.random() * 16 | 0).toString(16));
 
-async function fetchAll(client, table) {
+async function fetchAll(client, table, afterId) {
   const rows = [];
   for (let from = 0; ; from += 1000) {
-    const res = ok(await client.from(table).select('*').order('id').range(from, from + 999));
+    let q = client.from(table).select('*');
+    if (afterId != null) q = q.gt('id', afterId);
+    const res = ok(await q.order('id').range(from, from + 999));
     rows.push(...res.data);
     if (res.data.length < 1000) return rows;
   }
@@ -46,8 +48,36 @@ export function createSplitStore({ client, uid, store, onChange = () => {}, onSt
     else if (o.op !== 'update') list.push({ ...o.row, id: o.id });
   }
 
+  // Without Supabase the phone keeps the history itself, in the same shape the database writes.
+  const EXP_ACT = { insert: 'expense_added', upsert: 'expense_added', update: 'expense_edited', delete: 'expense_deleted' };
+  function logLocal(action, gid, itemId, before, after) {
+    const names = {}; for (const m of data.members) if (m.group_id === gid) names[m.id] = m.name;
+    const meRow = data.members.find(m => m.group_id === gid && m.user_id === me);
+    const last = data.activity.length ? data.activity[data.activity.length - 1].id : 0;
+    data.activity.push({ id: last + 1, group_id: gid, at: new Date().toISOString(), actor: me, actor_name: meRow ? meRow.name : '', action, item_id: itemId, before, after, names });
+  }
+  function logOp(o) {
+    const old = data[o.t].find(r => r.id === o.id);
+    const before = old ? { ...old } : null;
+    applyOp(data, o);
+    const now = data[o.t].find(r => r.id === o.id), after = now ? { ...now } : null;
+    if (o.t === 'expenses') {
+      const action = o.op === 'delete' ? 'expense_deleted' : before ? 'expense_edited' : EXP_ACT[o.op];
+      const strip = r => r && JSON.stringify({ ...r, updated_at: 0 });
+      if (action === 'expense_edited' && strip(before) === strip(after)) return;
+      if (o.op === 'delete' && !before) return;
+      logLocal(action, (after || before).group_id, o.id, before, after);
+    } else if (o.t === 'members') {
+      const action = o.op === 'delete' ? 'member_removed' : before ? 'member_edited' : 'member_added';
+      if (action === 'member_edited' && JSON.stringify(before) === JSON.stringify(after)) return;
+      if (before || after) logLocal(action, (after || before).group_id, o.id, before, after);
+    } else if (o.t === 'groups' && before && after && JSON.stringify({ ...before, updated_at: 0 }) !== JSON.stringify({ ...after, updated_at: 0 })) {
+      logLocal('group_edited', o.id, o.id, before, after);
+    }
+  }
+
   function write(ops) {
-    for (const o of ops) applyOp(data, o);
+    for (const o of ops) { if (local) logOp(o); else applyOp(data, o); }
     if (!local) out.push(...ops);
     persist(); onChange();
     if (!local) flush();
@@ -70,20 +100,35 @@ export function createSplitStore({ client, uid, store, onChange = () => {}, onSt
     // Clear the lock in a .finally attached after the assignment: with nothing to send the body ends
     // synchronously, and a finally inside it would run before `flushing` is set and never clear it.
     const run = (async () => {
-      let refused = null;
+      let refused = null, sentAny = false;
       try {
         while (out.length) {
           status('syncing');
-          try { await withTimeout(send(out[0]), 20000); }
+          try { await withTimeout(send(out[0]), 20000); sentAny = true; }
           catch (e) { if (isNetwork(e)) { status('offline', e); return false; } refused = e; }
           out.shift(); persist();
         }
         if (refused) { status('error', refused); return false; }
+        if (sentAny) pullActivity();
         status('synced'); return true;
       } catch (e) { status('error', e); return false; }
     })();
     flushing = run.finally(() => { flushing = null; });
     return flushing;
+  }
+
+  // History rows are only ever added, so after the first download only the newer ones are fetched.
+  // If 004_split_activity.sql was not run yet, everything else keeps working and the history says so.
+  let activityMissing = false;
+  async function pullActivity(full) {
+    if (local) return;
+    try {
+      const last = !full && data.activity.length ? data.activity[data.activity.length - 1].id : null;
+      const rows = await withTimeout(fetchAll(client, 'split_activity', last), 20000);
+      activityMissing = false;
+      if (full) data.activity = rows; else if (rows.length) data.activity = data.activity.concat(rows);
+      if (full || rows.length) { persist(); onChange(); }
+    } catch (e) { if (!isNetwork(e)) { activityMissing = true; onChange(); } }
   }
 
   async function refresh() {
@@ -94,9 +139,10 @@ export function createSplitStore({ client, uid, store, onChange = () => {}, onSt
     try {
       const [groups, members, expenses] = await withTimeout(Promise.all(
         [fetchAll(client, TABLE.groups), fetchAll(client, TABLE.members), fetchAll(client, TABLE.expenses)]), 20000);
-      const d = { groups, members, expenses: expenses.map(x => ({ ...x, amount: Number(x.amount) })) };
+      const d = { groups, members, expenses: expenses.map(x => ({ ...x, amount: Number(x.amount) })), activity: data.activity || [] };
       for (const o of out) applyOp(d, o);
       data = d; loaded = true; persist(); status('synced'); onChange();
+      await pullActivity(!d.activity.length);
       return true;
     } catch (e) { status(isNetwork(e) ? 'offline' : 'error', e); return false; }
   }
@@ -116,12 +162,14 @@ export function createSplitStore({ client, uid, store, onChange = () => {}, onSt
     data.groups.push({ id, name, emoji, currency, join_code: '', simplify: true, archived: false, created_by: me, created_at: new Date().toISOString() });
     [[myName, me], ...others.map(n => [n, null])].forEach(([n, u], i) =>
       data.members.push({ id: uuid(), group_id: id, name: n, user_id: u, upi: '', left_group: false, created_at: new Date(Date.now() + i).toISOString() }));
+    logLocal('group_created', id, id, null, { ...data.groups[data.groups.length - 1] });
+    for (const m of data.members) if (m.group_id === id) logLocal(m.user_id ? 'member_joined' : 'member_added', id, m.id, null, { ...m });
     persist(); onChange(); return id;
   }
 
   return {
     get data() { return data; }, get loaded() { return loaded; }, get state() { return state; }, get error() { return lastErr; },
-    get pending() { return out.length; }, local, me, uuid, write, flush, refresh, rpc, createGroup,
+    get pending() { return out.length; }, get activityMissing() { return activityMissing; }, local, me, uuid, write, flush, refresh, rpc, createGroup,
     reset() { store.del(KEY); store.del(OUT); data = empty(); out = []; },
   };
 }
