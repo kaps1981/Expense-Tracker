@@ -5,7 +5,7 @@ import { createSplitStore } from './splitStore.js';
 
 let C = null;      // helpers from app.js
 let SS = null;     // the data store
-export const V = { tab: 'groups', gid: null, gtab: 'expenses' };
+export const V = { tab: 'groups', gid: null, gtab: 'expenses', actg: null };
 export function initSplit(ctx) { C = ctx; }
 
 const AVC = ['#0a84ff', '#ff9f0a', '#30b158', '#bf5af2', '#ff375f', '#0fb5d6', '#d9a300', '#ac8e68', '#5e5ce6', '#e0533d'];
@@ -84,6 +84,7 @@ function balAmt(v, cur) {
   if (v < 0) return `<span class="amt"><span class="t2 neg">you owe</span><span class="neg">${cm(-v, cur)}</span></span>`;
   return '<span class="amt"><span class="t2">settled up</span></span>';
 }
+const hasHistory = g => itemsOf(g.id).length > 0 || D().activity.some(a => a.group_id === g.id && a.action.startsWith('expense'));
 function ago(t) { const s = (Date.now() - t) / 1000; if (s < 60) return 'just now'; if (s < 3600) return `${Math.floor(s / 60)} min ago`; if (s < 86400) return `${Math.floor(s / 3600)} h ago`; const d = Math.floor(s / 86400); if (d < 7) return `${d} day${d > 1 ? 's' : ''} ago`; return C.sd(new Date(t), { day: 'numeric', month: 'short' }); }
 function myTotals() { const owed = {}, owe = {}; for (const g of D().groups) { if (g.archived) continue; const v = netOf(g)[meOf(g).id] || 0; if (v > 0) owed[g.currency] = (owed[g.currency] || 0) + v; if (v < 0) owe[g.currency] = (owe[g.currency] || 0) - v; } return { owed, owe }; }
 const curList = o => Object.entries(o).map(([c, v]) => cm(v, c)).join(' + ');
@@ -153,7 +154,7 @@ function groupView(g) {
   if (!list.length) return h + `<div class="card empty"><div class="em">🧾</div><p>No expenses yet. Tap + to add the first one.</p><button class="btn primary" data-act="sp_add">Add expense</button></div>`;
   let d0 = null, body = '';
   for (const x of list) { if (x.expense_date !== d0) { d0 = x.expense_date; body += `<div class="dayh"><span>${C.esc(C.dayLabel(d0))}</span></div>`; } body += itemRow(x, g); }
-  return h + `<div class="card">${body}</div>`;
+  return h + `<div class="card">${body}</div><button class="btn block" data-act="sp_ghist" data-arg="${g.id}" style="margin-top:10px">🕘 History, including edits and deletes</button>`;
 }
 function itemRow(x, g) {
   const me = meOf(g).id;
@@ -229,20 +230,105 @@ function friendsView() {
   if (done.length) h += `<div class="list-h">Settled up</div><div class="card" style="padding:4px 16px">${done.map(row).join('')}</div>`;
   return h + '<p class="note">Friend balances count who paid for whom in each group, before "Simplify debts".</p>';
 }
-function activityView() {
-  const items = [];
-  for (const x of D().expenses) { const g = grp(x.group_id); if (g) items.push({ t: ts(x.updated_at || x.created_at), x, g, edited: x.updated_at && x.created_at && ts(x.updated_at) - ts(x.created_at) > 2000 }); }
-  items.sort((a, b) => b.t - a.t);
-  if (!items.length) return '<div class="card empty"><div class="em">📰</div><p>Everything your groups add and pay shows up here.</p></div>';
-  let h = '<div class="card">';
-  for (const { x, g, t, edited } of items.slice(0, 100)) {
-    const me = meOf(g).id; const by = membersOf(g.id).find(m => m.user_id && m.user_id === x.created_by); const who = x.created_by === SS.me || (!x.created_by && SS.local) ? 'You' : by ? by.name : 'Someone';
-    let text, sub, icon;
-    if (x.kind === 'payment') { icon = '💸'; text = `<b>${C.esc(nm(g, x.paid_by))}</b> paid <b>${C.esc(nm(g, x.to_member))}</b> ${cm(x.amount, g.currency)}`; sub = x.paid_by === me ? '<span class="neg">you paid</span>' : x.to_member === me ? '<span class="pos">you received</span>' : ''; }
-    else { icon = '🧾'; const v = (x.paid_by === me ? x.amount : 0) - (sharesOf(x)[me] || 0); text = `<b>${C.esc(who)}</b> ${edited ? 'updated' : 'added'} <b>${C.esc(x.note || cm(x.amount, g.currency))}</b>`; sub = v > 0 ? `<span class="pos">you get back ${cm(v, g.currency)}</span>` : v < 0 ? `<span class="neg">you owe ${cm(-v, g.currency)}</span>` : '<span>not involved</span>'; }
-    h += `<button class="row" data-act="sp_x" data-arg="${x.id}" style="align-items:flex-start"><span class="bubble" style="--c:#0a84ff">${icon}</span><span class="grow"><span style="display:block;white-space:normal">${text} in ${C.esc(g.name)}</span><span class="t2">${sub}${sub ? ' · ' : ''}${C.esc(ago(t))}</span></span></button>`;
+/* ---------- history (Activity) ----------
+   Read from split_activity, which the database writes on every change and nobody can edit or delete.
+   Without Supabase the phone keeps the same history itself. */
+const hName = (a, id) => { const g = grp(a.group_id); const m = g && membersOf(g.id).find(x => x.id === id); if (m && isMe(m)) return 'You'; return (a.names && a.names[id]) || (m && m.name) || 'Someone'; };
+function hWho(a) {
+  if (a.actor && a.actor === SS.me) return 'You';
+  if (a.actor_name) return a.actor_name;
+  const m = a.actor && D().members.find(x => x.group_id === a.group_id && x.user_id === a.actor);
+  return m ? m.name : 'Someone';
+}
+const hAmt = (a, r) => cm(Number(r.amount), (grp(a.group_id) || {}).currency || 'INR');
+const hWhat = (a, r) => (r.kind === 'payment' ? `${hName(a, r.paid_by)} paid ${hName(a, r.to_member)} ${hAmt(a, r)}` : `${r.note ? r.note + ' · ' : ''}${hAmt(a, r)}`);
+const hShared = (a, r) => (r.shared_with || []).map(id => hName(a, id)).join(', ');
+// What an edit changed, field by field, in words.
+function hChanges(a) {
+  const b = a.before || {}, n = a.after || {}, out = [];
+  if (a.action === 'expense_edited') {
+    if (Number(b.amount) !== Number(n.amount)) out.push(['Amount', hAmt(a, b), hAmt(a, n)]);
+    if ((b.note || '') !== (n.note || '')) out.push(['Note', b.note || '(none)', n.note || '(none)']);
+    if (b.expense_date !== n.expense_date) out.push(['Date', C.dayLabel(b.expense_date), C.dayLabel(n.expense_date)]);
+    if (b.paid_by !== n.paid_by) out.push(['Paid by', hName(a, b.paid_by), hName(a, n.paid_by)]);
+    if (b.to_member !== n.to_member) out.push(['Paid to', hName(a, b.to_member), hName(a, n.to_member)]);
+    if ([...(b.shared_with || [])].sort().join() !== [...(n.shared_with || [])].sort().join()) out.push(['Shared with', hShared(a, b), hShared(a, n)]);
+    if ((b.method || '') !== (n.method || '')) out.push(['Method', b.method || '-', n.method || '-']);
+  } else if (a.action === 'member_edited') {
+    if (b.name !== n.name) out.push(['Name', b.name, n.name]);
+    if ((b.upi || '') !== (n.upi || '')) out.push(['UPI', b.upi || '-', n.upi || '-']);
+    if (!!b.left_group !== !!n.left_group) out.push(['In the group', b.left_group ? 'no' : 'yes', n.left_group ? 'no' : 'yes']);
+  } else if (a.action === 'group_edited') {
+    if (b.name !== n.name) out.push(['Name', b.name, n.name]);
+    if (b.emoji !== n.emoji) out.push(['Icon', b.emoji, n.emoji]);
+    if (!!b.archived !== !!n.archived) out.push(['Archived', b.archived ? 'yes' : 'no', n.archived ? 'yes' : 'no']);
+    if (!!b.simplify !== !!n.simplify) out.push(['Simplify debts', b.simplify ? 'on' : 'off', n.simplify ? 'on' : 'off']);
+    if (b.join_code !== n.join_code) out.push(['Invite code', 'old code', 'new code']);
   }
-  return h + '</div>';
+  return out;
+}
+function hLine(a) {
+  const who = `<b>${C.esc(hWho(a))}</b>`, r = a.after || a.before || {}, pay = r.kind === 'payment';
+  switch (a.action) {
+    case 'expense_added': { const back = D().activity.some(o => o.item_id === a.item_id && o.action === 'expense_deleted' && o.id < a.id);
+      return { icon: back ? '♻️' : pay ? '💸' : '🧾', text: `${who} ${back ? 'restored' : pay ? 'recorded a payment' : 'added'} <b>${C.esc(hWhat(a, r))}</b>` }; }
+    case 'expense_edited': return { icon: '✏️', text: `${who} edited <b>${C.esc(hWhat(a, a.after))}</b>`, sub: hChanges(a).map(([k, o, n]) => `${k}: ${o} → ${n}`).join(' · ') };
+    case 'expense_deleted': return { icon: '🗑️', text: `${who} deleted <b>${C.esc(hWhat(a, a.before))}</b>`, del: true };
+    case 'member_added': return { icon: '➕', text: `${who} added <b>${C.esc(r.name)}</b>` };
+    case 'member_joined': { const n = a.actor && a.actor === SS.me ? 'You' : r.name; return { icon: '👋', text: `<b>${C.esc(n)}</b> joined the group` }; }
+    case 'member_left': return { icon: '🚪', text: `<b>${C.esc(a.actor && a.actor === SS.me ? 'You' : r.name)}</b> left the group` };
+    case 'member_removed': return { icon: '➖', text: `${who} removed <b>${C.esc(r.name)}</b>`, del: true };
+    case 'member_edited': return { icon: '👤', text: `${who} changed <b>${C.esc((a.before || r).name)}</b>`, sub: hChanges(a).map(([k, o, n]) => `${k}: ${o} → ${n}`).join(' · ') };
+    case 'group_created': return { icon: '✨', text: `${who} created the group` };
+    case 'group_edited': return { icon: '⚙️', text: `${who} changed the group`, sub: hChanges(a).map(([k, o, n]) => `${k}: ${o} → ${n}`).join(' · ') };
+    default: return { icon: '•', text: C.esc(a.action) };
+  }
+}
+const myGroupIds = () => new Set(D().groups.map(g => g.id));
+function activityView() {
+  if (SS.activityMissing) return '<div class="card"><b>Full history is not switched on yet</b><div class="t2" style="white-space:normal;margin-top:6px">In Supabase, open SQL Editor and run supabase/004_split_activity.sql once. After that every add, edit and delete is kept here, and nobody can remove it.</div></div>' + legacyActivity();
+  const mine = myGroupIds(), groups = D().groups.filter(g => D().activity.some(a => a.group_id === g.id));
+  if (V.actg && !mine.has(V.actg)) V.actg = null;
+  const list = D().activity.filter(a => mine.has(a.group_id) && (!V.actg || a.group_id === V.actg)).sort((a, b) => ts(b.at) - ts(a.at) || b.id - a.id);
+  let h = groups.length > 1 ? `<div class="chips hscroll" style="margin-bottom:12px"><button class="chip${V.actg ? '' : ' on'}" data-act="sp_actg" data-arg="">All groups</button>${groups.map(g => `<button class="chip${V.actg === g.id ? ' on' : ''}" data-act="sp_actg" data-arg="${g.id}">${C.esc(g.emoji || '👥')} ${C.esc(g.name)}</button>`).join('')}</div>` : '';
+  if (!list.length) return h + '<div class="card empty"><div class="em">📰</div><p>Everything your groups add, change and delete shows up here.</p></div>';
+  let d0 = null, body = '';
+  for (const a of list.slice(0, 300)) {
+    const day = new Date(ts(a.at)); const dk = C.iso(day);
+    if (dk !== d0) { d0 = dk; body += `<div class="dayh"><span>${C.esc(C.dayLabel(dk))}</span></div>`; }
+    const L = hLine(a), g = grp(a.group_id);
+    body += `<button class="row hrow${L.del ? ' hdel' : ''}" data-act="sp_hist" data-arg="${a.id}" style="align-items:flex-start"><span class="bubble" style="--c:${L.del ? '#ff3b30' : '#0a84ff'}">${L.icon}</span><span class="grow"><span style="display:block;white-space:normal">${L.text}${V.actg ? '' : ` <span class="t2">in ${C.esc(g ? g.name : '')}</span>`}</span>${L.sub ? `<span class="t2" style="display:block;white-space:normal">${C.esc(L.sub)}</span>` : ''}<span class="t2">${C.esc(day.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))} · ${C.esc(ago(ts(a.at)))}</span></span></button>`;
+  }
+  return h + `<div class="card">${body}</div><p class="note">${SS.local ? 'This history is kept on this phone.' : 'This history is kept by the database: nobody in the group can change or delete it, even after deleting an expense.'}</p>`;
+}
+// Before the history table exists: what can be worked out from the expenses that still exist.
+function legacyActivity() {
+  const items = [];
+  for (const x of D().expenses) { const g = grp(x.group_id); if (g) items.push({ t: ts(x.updated_at || x.created_at), x, g }); }
+  items.sort((a, b) => b.t - a.t);
+  if (!items.length) return '';
+  return '<div class="card" style="margin-top:12px">' + items.slice(0, 100).map(({ x, g, t }) => `<button class="row" data-act="sp_x" data-arg="${x.id}"><span class="bubble" style="--c:#0a84ff">${x.kind === 'payment' ? '💸' : '🧾'}</span><span class="grow"><span class="t1">${C.esc(x.kind === 'payment' ? `${nm(g, x.paid_by)} paid ${nm(g, x.to_member)}` : x.note || cm(x.amount, g.currency))}</span><span class="t2">${C.esc(g.name)} · ${C.esc(ago(t))}</span></span><span class="amt">${cm(x.amount, g.currency)}</span></button>`).join('') + '</div>';
+}
+// One history entry, every field before and after; a deleted expense can be put back.
+function openHistory(id) {
+  const a = D().activity.find(r => String(r.id) === String(id)); if (!a) return;
+  const L = hLine(a), g = grp(a.group_id), r = a.before || a.after || {};
+  const isExp = a.action.startsWith('expense'), gone = a.action === 'expense_deleted' && !D().expenses.some(x => x.id === a.item_id);
+  const field = (k, v) => `<div class="hf"><span class="t2">${k}</span><span>${C.esc(v)}</span></div>`;
+  const rowFields = x => !x ? '' : x.kind === 'payment'
+    ? field('From', hName(a, x.paid_by)) + field('To', hName(a, x.to_member)) + field('Amount', hAmt(a, x)) + field('Date', C.dayLabel(x.expense_date)) + (x.method ? field('Method', x.method) : '') + (x.note ? field('Note', x.note) : '')
+    : field('Amount', hAmt(a, x)) + field('Paid by', hName(a, x.paid_by)) + field('Shared with', hShared(a, x)) + field('Date', C.dayLabel(x.expense_date)) + field('Note', x.note || '(none)');
+  const ch = hChanges(a);
+  C.openSheet(() => `<div class="sheet-h"><button class="link l" data-close>Close</button><h2>History</h2><span class="r"></span></div>
+    <div class="card"><div style="white-space:normal">${L.text}</div><div class="t2" style="margin-top:4px">${C.esc(g ? g.name : '')} · ${C.esc(new Date(ts(a.at)).toLocaleString())}</div></div>
+    ${ch.length ? `<div class="list-h">What changed</div><div class="card">${ch.map(([k, o, n]) => `<div class="hf"><span class="t2">${C.esc(k)}</span><span><s class="t2">${C.esc(o)}</s> → <b>${C.esc(n)}</b></span></div>`).join('')}</div>` : ''}
+    ${isExp && !ch.length ? `<div class="list-h">${a.action === 'expense_deleted' ? 'What was deleted' : 'Details'}</div><div class="card">${rowFields(r)}</div>` : ''}
+    ${gone && g ? '<button class="btn primary block" data-do="restore">Restore this expense</button>' : ''}
+    ${!gone && isExp && D().expenses.some(x => x.id === a.item_id) ? '<button class="btn block" data-do="open">Open the expense as it is now</button>' : ''}
+    <p class="note">${SS.local ? 'Kept on this phone.' : 'Kept by the database. Nobody can edit or remove this entry.'}</p>`,
+  { mount(sh, close) { onClick(sh, e => { const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.do === 'restore') { const row = { ...a.before }; SS.write([{ t: 'expenses', op: 'upsert', id: row.id, row }]); C.toast('Expense restored'); close(); }
+      else if (b.dataset.do === 'open') { close(); setTimeout(() => splitAct('sp_x', a.item_id), 150); } }); } });
 }
 function meView() {
   return `<div class="list-h">You</div><div class="card"><label class="fl" style="margin-top:0">Your name in groups</label><input class="field" data-spme="name" value="${C.esc(D().members.some(isMe) ? myName() : '')}" placeholder="${C.esc(C.defaultName() || 'Your name')}" maxlength="40" autocomplete="off">
@@ -443,7 +529,7 @@ function openGroupForm(g0) {
     <label class="fl">Friends</label><div class="addname"><input class="field" id="pname" placeholder="Friend's name" maxlength="40" autocomplete="off"><button class="btn primary" data-do="addn">Add</button></div><div class="namechips">${st.names.map((n, i) => `<button class="chip" data-rmn="${i}">${C.esc(n)} <b>×</b></button>`).join('')}</div><div class="t2" style="white-space:normal;margin-top:6px">${SS.local ? 'Add the people who share costs with you.' : "They don't need the app now. Send them the invite link later and they pick their name."}</div>`}
     <label class="fl">Currency${hasX ? ' (locked: the group has expenses)' : ''}</label><select class="field sel" id="gcur" ${hasX ? 'disabled' : ''}>${C.CURRENCIES.map(([c, n]) => `<option value="${c}" ${st.currency === c ? 'selected' : ''}>${c} · ${n}</option>`).join('')}</select>
     ${ed ? `<div class="card" style="padding:4px 16px;margin-top:14px"><div class="setrow"><span>Simplify debts<div class="t2">Fewest payments to settle</div></span><label class="switch"><input type="checkbox" id="gsimp" ${st.simplify ? 'checked' : ''}><i></i></label></div></div>
-    <div class="fbtn"><button class="btn" data-do="arch">${g0.archived ? 'Unarchive' : 'Archive'}</button><button class="btn danger" data-do="delg">Delete group</button></div><p class="note">Archive a finished trip to move it out of the list. Delete works only when everyone is settled up, and removes it for everyone.</p>` : ''}
+    <div class="fbtn"><button class="btn" data-do="arch">${g0.archived ? 'Unarchive' : 'Archive'}</button>${hasHistory(g0) ? '' : '<button class="btn danger" data-do="delg">Delete group</button>'}</div><p class="note">${hasHistory(g0) ? 'Archive a finished trip to move it out of the list. A group with expenses cannot be deleted, so nobody can wipe its history.' : 'Archive a finished trip to move it out of the list. Delete removes the group for everyone.'}</p>` : ''}
     <div class="err"></div>`,
   { live: true, mount(sh, close, ov) {
     const keep = () => { st.name = sh.querySelector('#gname').value; const n = sh.querySelector('#myname'); if (n) st.myName = n.value; };
@@ -455,8 +541,9 @@ function openGroupForm(g0) {
       if (b.dataset.em) { keep(); st.emoji = b.dataset.em; ov._paint(); }
       else if (b.dataset.rmn !== undefined) { keep(); st.names.splice(Number(b.dataset.rmn), 1); ov._paint(); }
       else if (b.dataset.do === 'addn') addn();
-      else if (b.dataset.do === 'arch') { SS.write([{ t: 'groups', op: 'update', id: g0.id, row: { archived: !g0.archived } }]); C.toast(g0.archived ? 'Group archived' : 'Group back in the list'); close(); }
+      else if (b.dataset.do === 'arch') { SS.write([{ t: 'groups', op: 'update', id: g0.id, row: { archived: !g0.archived } }]); C.toast(g0.archived ? 'Group back in the list' : 'Group archived'); close(); }
       else if (b.dataset.do === 'delg') {
+        if (hasHistory(g0)) return shake(sh, 'This group has expenses, so it cannot be deleted: its history stays. Archive it instead.');
         if (Object.values(netOf(g0)).some(v => v)) return shake(sh, 'Settle up first: someone still owes money in this group');
         if (!confirm(`Delete "${g0.name}" and all its expenses, for everyone in it?`)) return;
         SS.write([{ t: 'groups', op: 'delete', id: g0.id }]); V.gid = null; C.toast('Group deleted'); close(); C.render();
@@ -604,6 +691,9 @@ export function splitAct(a, arg) {
     case 'sp_invite': openShare('Invite', inviteText(grp(arg))); break;
     case 'sp_newcode': { const G = grp(arg); if (confirm('Make a new code? The old link stops working.')) { const A = '0123456789ABCDEF'; let c = ''; for (let i = 0; i < 8; i++) c += A[Math.floor(Math.random() * 16)]; SS.write([{ t: 'groups', op: 'update', id: G.id, row: { join_code: c } }]); C.toast('New invite code made'); } break; }
     case 'sp_friend': openFriend(arg); break;
+    case 'sp_hist': openHistory(arg); break;
+    case 'sp_actg': V.actg = arg || null; C.render(); break;
+    case 'sp_ghist': V.actg = arg; V.tab = 'activity'; C.render(); scrollTo(0, 0); break;
     case 'sp_csv': csv(arg || null); break;
   }
 }
