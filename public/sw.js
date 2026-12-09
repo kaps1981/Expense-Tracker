@@ -1,7 +1,7 @@
 // Offline support: the app shell is cached, so the app opens without a connection.
 // Pages are fetched network first (new versions arrive at once); built assets, whose names change with
 // every build, come from the cache. Supabase requests are never cached.
-const CACHE = 'expenses-v1';
+const CACHE = 'expenses-v2';
 const SHELL = ['/', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
