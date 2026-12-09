@@ -119,16 +119,16 @@ export function createSplitStore({ client, uid, store, onChange = () => {}, onSt
 
   // History rows are only ever added, so after the first download only the newer ones are fetched.
   // If 004_split_activity.sql was not run yet, everything else keeps working and the history says so.
-  let activityMissing = false;
+  let activityMissing = false, activityError = '';
   async function pullActivity(full) {
     if (local) return;
     try {
       const last = !full && data.activity.length ? data.activity[data.activity.length - 1].id : null;
       const rows = await withTimeout(fetchAll(client, 'split_activity', last), 20000);
-      activityMissing = false;
+      activityMissing = false; activityError = '';
       if (full) data.activity = rows; else if (rows.length) data.activity = data.activity.concat(rows);
       if (full || rows.length) { persist(); onChange(); }
-    } catch (e) { if (!isNetwork(e)) { activityMissing = true; onChange(); } }
+    } catch (e) { if (!isNetwork(e)) { activityMissing = true; activityError = String((e && (e.message || e.code)) || e); onChange(); } }
   }
 
   async function refresh() {
@@ -169,7 +169,7 @@ export function createSplitStore({ client, uid, store, onChange = () => {}, onSt
 
   return {
     get data() { return data; }, get loaded() { return loaded; }, get state() { return state; }, get error() { return lastErr; },
-    get pending() { return out.length; }, get activityMissing() { return activityMissing; }, local, me, uuid, write, flush, refresh, rpc, createGroup,
+    get pending() { return out.length; }, get activityMissing() { return activityMissing; }, get activityError() { return activityError; }, local, me, uuid, write, flush, refresh, rpc, createGroup,
     reset() { store.del(KEY); store.del(OUT); data = empty(); out = []; },
   };
 }

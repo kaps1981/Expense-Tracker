@@ -150,13 +150,17 @@ function groupView(g) {
   if (V.gtab === 'balances') return h + balancesView(g, net);
   if (V.gtab === 'stats') return h + statsView(g);
   if (V.gtab === 'people') return h + peopleView(g, net);
-  const list = sortX(itemsOf(g.id));
+  // Expenses deleted from this group stay in the list, greyed out, so a delete is never silent.
+  const live0 = new Set(itemsOf(g.id).map(x => x.id)), gone = new Map();
+  for (const a of D().activity) if (a.group_id === g.id && a.action === 'expense_deleted' && a.before && !live0.has(a.item_id)) gone.set(a.item_id, a);
+  const list = sortX([...itemsOf(g.id), ...[...gone.values()].map(a => ({ ...a.before, amount: Number(a.before.amount), _del: a }))]);
   if (!list.length) return h + `<div class="card empty"><div class="em">🧾</div><p>No expenses yet. Tap + to add the first one.</p><button class="btn primary" data-act="sp_add">Add expense</button></div>`;
   let d0 = null, body = '';
   for (const x of list) { if (x.expense_date !== d0) { d0 = x.expense_date; body += `<div class="dayh"><span>${C.esc(C.dayLabel(d0))}</span></div>`; } body += itemRow(x, g); }
   return h + `<div class="card">${body}</div><button class="btn block" data-act="sp_ghist" data-arg="${g.id}" style="margin-top:10px">🕘 History, including edits and deletes</button>`;
 }
 function itemRow(x, g) {
+  if (x._del) return `<button class="row hgone" data-act="sp_hist" data-arg="${x._del.id}"><span class="bubble" style="--c:#8e8e93">🗑️</span><span class="grow"><span class="t1"><s>${C.esc(x.kind === 'payment' ? `${nm(g, x.paid_by)} paid ${nm(g, x.to_member)}` : x.note || cm(x.amount, g.currency) + ' expense')}</s></span><span class="t2">Deleted by ${C.esc(hWho(x._del))} · ${C.esc(ago(ts(x._del.at)))}</span></span><span class="amt"><s class="t2">${cm(x.amount, g.currency)}</s></span></button>`;
   const me = meOf(g).id;
   if (x.kind === 'payment') return `<button class="row" data-act="sp_x" data-arg="${x.id}"><span class="bubble" style="--c:#34c759">💸</span><span class="grow"><span class="t1">${C.esc(nm(g, x.paid_by))} paid ${C.esc(nm(g, x.to_member))}</span><span class="t2">${C.esc([x.method, x.note].filter(Boolean).join(' · ') || 'Payment')}</span></span><span class="amt">${cm(x.amount, g.currency)}</span></button>`;
   const sh = sharesOf(x), mine = (x.paid_by === me ? x.amount : 0) - (sh[me] || 0), n = Object.keys(sh).length;
@@ -286,7 +290,10 @@ function hLine(a) {
 }
 const myGroupIds = () => new Set(D().groups.map(g => g.id));
 function activityView() {
-  if (SS.activityMissing) return '<div class="card"><b>Full history is not switched on yet</b><div class="t2" style="white-space:normal;margin-top:6px">In Supabase, open SQL Editor and run supabase/004_split_activity.sql once. After that every add, edit and delete is kept here, and nobody can remove it.</div></div>' + legacyActivity();
+  if (SS.activityMissing) {
+    const missing = /does not exist|schema cache|PGRST20[25]|404/i.test(SS.activityError);
+    return `<div class="card"><b>${missing ? 'Full history is not switched on yet' : 'Could not load the history'}</b><div class="t2" style="white-space:normal;margin-top:6px">${missing ? 'In Supabase, open SQL Editor and run supabase/004_split_activity.sql once. After that every add, edit and delete is kept here, and nobody can remove it.' : 'The server said:'}</div>${SS.activityError ? `<div class="t2" style="white-space:normal;margin-top:6px;font-family:monospace">${C.esc(SS.activityError)}</div>` : ''}<button class="btn block" data-act="sp_actrefresh" style="margin-top:10px">Try again</button></div>` + legacyActivity();
+  }
   const mine = myGroupIds(), groups = D().groups.filter(g => D().activity.some(a => a.group_id === g.id));
   if (V.actg && !mine.has(V.actg)) V.actg = null;
   const list = D().activity.filter(a => mine.has(a.group_id) && (!V.actg || a.group_id === V.actg)).sort((a, b) => ts(b.at) - ts(a.at) || b.id - a.id);
@@ -672,7 +679,7 @@ function csv(gid) {
 export function splitAct(a, arg) {
   const g = V.gid && SS && grp(V.gid);
   switch (a) {
-    case 'sp_tab': if (arg === 'groups' && V.tab === 'groups') V.gid = null; V.tab = arg; C.render(); scrollTo(0, 0); break;
+    case 'sp_tab': if (arg === 'groups' && V.tab === 'groups') V.gid = null; V.tab = arg; C.render(); scrollTo(0, 0); if (arg === 'activity' && !SS.local) SS.refresh(); break;
     case 'sp_group': V.gid = arg; V.gtab = 'expenses'; C.render(); scrollTo(0, 0); break;
     case 'sp_back': V.gid = null; C.render(); scrollTo(0, 0); break;
     case 'sp_gtab': V.gtab = arg; C.render(); break;
@@ -693,7 +700,8 @@ export function splitAct(a, arg) {
     case 'sp_friend': openFriend(arg); break;
     case 'sp_hist': openHistory(arg); break;
     case 'sp_actg': V.actg = arg || null; C.render(); break;
-    case 'sp_ghist': V.actg = arg; V.tab = 'activity'; C.render(); scrollTo(0, 0); break;
+    case 'sp_actrefresh': SS.refresh(); break;
+    case 'sp_ghist': V.actg = arg; V.tab = 'activity'; C.render(); scrollTo(0, 0); if (!SS.local) SS.refresh(); break;
     case 'sp_csv': csv(arg || null); break;
   }
 }
