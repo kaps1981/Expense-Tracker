@@ -476,7 +476,7 @@ function showAuth(mode,msg,isErr){let el=$('#auth');if(!el){el=document.createEl
     const btn=f.querySelector('[type=submit]');btn.disabled=true;btn.textContent='One moment…';
     const{data,error}=up?await supabase.auth.signUp({email,password,options:{emailRedirectTo:location.origin}}):await supabase.auth.signInWithPassword({email,password});
     btn.disabled=false;btn.textContent=up?'Create account':'Sign in';
-    if(error)return say(error.message,true);
+    if(error)return say(authMsg(error),true);
     if(data.session)startUser(data.session.user);else showAuth('in','Almost done: open the confirmation email we sent you, then sign in here.')});
 }
 function hideAuth(){const el=$('#auth');if(el)el.hidden=true}
@@ -521,6 +521,13 @@ function startHousehold(user,hh){UI.household={id:hh.id,name:hh.name,join_code:h
   startSplit({client:supabase,uid:user.id});
 }
 
+// Supabase's own messages, in words a friend signing up understands.
+function authMsg(e){const m=String((e&&e.message)||e||'');
+  if(/rate limit/i.test(m))return'Too many sign-ups right now: the app can only send a few confirmation emails an hour. Please try again in an hour.';
+  if(/not confirmed/i.test(m))return'Open the confirmation email we sent you first (check spam too), then sign in.';
+  if(/already registered|already been registered/i.test(m))return'This email already has an account. Tap "I already have an account" to sign in.';
+  if(/invalid login/i.test(m))return'Wrong email or password.';
+  return m}
 function showHousehold(msg){let el=$('#auth');if(!el){el=document.createElement('div');el.id='auth';document.body.append(el)}el.hidden=false;UI.loading=false;
   const name=(account&&account.email||'').split('@')[0];
   let invited=false;try{invited=!!sessionStorage.getItem('expenses.join')}catch(e){}
