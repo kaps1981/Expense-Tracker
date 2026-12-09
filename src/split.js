@@ -153,14 +153,16 @@ function groupView(g) {
   // Expenses deleted from this group stay in the list, greyed out, so a delete is never silent.
   const live0 = new Set(itemsOf(g.id).map(x => x.id)), gone = new Map();
   for (const a of D().activity) if (a.group_id === g.id && a.action === 'expense_deleted' && a.before && !live0.has(a.item_id)) gone.set(a.item_id, a);
-  const list = sortX([...itemsOf(g.id), ...[...gone.values()].map(a => ({ ...a.before, amount: Number(a.before.amount), _del: a }))]);
-  if (!list.length) return h + `<div class="card empty"><div class="em">🧾</div><p>No expenses yet. Tap + to add the first one.</p><button class="btn primary" data-act="sp_add">Add expense</button></div>`;
+  const showDel = !!C.store.get('expenses.split.showDeleted');
+  const list = sortX([...itemsOf(g.id), ...(showDel ? [...gone.values()].map(a => ({ ...a.before, amount: Number(a.before.amount), _del: a })) : [])]);
+  const delLink = gone.size ? `<button class="linkbtn" data-act="sp_showdel" style="display:block;margin:10px auto 0">${showDel ? 'Hide deleted expenses' : `Show deleted expenses (${gone.size})`}</button>` : '';
+  if (!list.length) return h + `<div class="card empty"><div class="em">🧾</div><p>No expenses yet. Tap + to add the first one.</p><button class="btn primary" data-act="sp_add">Add expense</button></div>` + delLink;
   let d0 = null, body = '';
   for (const x of list) { if (x.expense_date !== d0) { d0 = x.expense_date; body += `<div class="dayh"><span>${C.esc(C.dayLabel(d0))}</span></div>`; } body += itemRow(x, g); }
-  return h + `<div class="card">${body}</div><button class="btn block" data-act="sp_ghist" data-arg="${g.id}" style="margin-top:10px">🕘 History, including edits and deletes</button>`;
+  return h + `<div class="card">${body}</div>${delLink}<button class="btn block" data-act="sp_ghist" data-arg="${g.id}" style="margin-top:10px">🕘 Group history</button>`;
 }
 function itemRow(x, g) {
-  if (x._del) return `<button class="row hgone" data-act="sp_hist" data-arg="${x._del.id}"><span class="bubble" style="--c:#8e8e93">🗑️</span><span class="grow"><span class="t1"><s>${C.esc(x.kind === 'payment' ? `${nm(g, x.paid_by)} paid ${nm(g, x.to_member)}` : x.note || cm(x.amount, g.currency) + ' expense')}</s></span><span class="t2">Deleted by ${C.esc(hWho(x._del))} · ${C.esc(ago(ts(x._del.at)))}</span></span><span class="amt"><s class="t2">${cm(x.amount, g.currency)}</s></span></button>`;
+  if (x._del) return `<button class="row hgone" data-act="sp_hist" data-arg="${x._del.id}"><span class="bubble" style="--c:#8e8e93">🗑️</span><span class="grow"><span class="t1">${C.esc(x.kind === 'payment' ? `${nm(g, x.paid_by)} paid ${nm(g, x.to_member)}` : x.note || cm(x.amount, g.currency) + ' expense')} <span class="left-tag">deleted</span></span><span class="t2">Deleted by ${C.esc(hWho(x._del))} · ${C.esc(ago(ts(x._del.at)))}</span></span><span class="amt t2">${cm(x.amount, g.currency)}</span></button>`;
   const me = meOf(g).id;
   if (x.kind === 'payment') return `<button class="row" data-act="sp_x" data-arg="${x.id}"><span class="bubble" style="--c:#34c759">💸</span><span class="grow"><span class="t1">${C.esc(nm(g, x.paid_by))} paid ${C.esc(nm(g, x.to_member))}</span><span class="t2">${C.esc([x.method, x.note].filter(Boolean).join(' · ') || 'Payment')}</span></span><span class="amt">${cm(x.amount, g.currency)}</span></button>`;
   const sh = sharesOf(x), mine = (x.paid_by === me ? x.amount : 0) - (sh[me] || 0), n = Object.keys(sh).length;
@@ -701,6 +703,7 @@ export function splitAct(a, arg) {
     case 'sp_hist': openHistory(arg); break;
     case 'sp_actg': V.actg = arg || null; C.render(); break;
     case 'sp_actrefresh': SS.refresh(); break;
+    case 'sp_showdel': C.store.set('expenses.split.showDeleted', !C.store.get('expenses.split.showDeleted')); C.render(); break;
     case 'sp_ghist': V.actg = arg; V.tab = 'activity'; C.render(); scrollTo(0, 0); if (!SS.local) SS.refresh(); break;
     case 'sp_csv': csv(arg || null); break;
   }
