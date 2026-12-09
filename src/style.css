@@ -225,3 +225,4 @@ label.fl{display:block;font-size:13px;font-weight:600;color:var(--muted);margin:
 .hf{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line);text-align:right}
 .hf:last-child{border-bottom:0}.hf .t2{text-align:left;flex:none}
 .hscroll{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none}.hscroll::-webkit-scrollbar{display:none}.hscroll .chip{flex:none}
+.hgone{opacity:.6}
