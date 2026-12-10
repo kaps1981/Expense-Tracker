@@ -79,6 +79,8 @@ Open the Vercel URL in **Safari**, tap **Share**, then **Add to Home Screen**. O
 3. Each person opens the link, taps **Create an account**, signs in, enters their name and the **invite code**,
    and taps **Join household**.
 
+**More > Advanced** (at the very bottom) holds Restore from backup and Erase all data. Only the head of the household, the person who created it, sees them, and erasing asks you to type the household's name.
+
 **New invite code** makes the old code stop working. **Leave household** removes you; when the last person leaves,
 the household and its data are deleted.
 

@@ -218,10 +218,36 @@ function renderMore(){const st=S.settings;const nRec=S.recurring.length,nCat=act
   <div class="list-h">Your data</div><div class="card" style="padding:4px 16px">
    <button class="setrow" data-act="csv"><span>📄 Export to CSV</span><span class="chev">›</span></button>
    <button class="setrow" data-act="backup"><span>💾 Download backup</span><span class="chev">›</span></button>
-   <button class="setrow" data-act="restore"><span>♻️ Restore from backup</span><span class="chev">›</span></button>
    ${hasSample?`<button class="setrow" data-act="unsample"><span>🧪 Remove sample data</span><span class="chev">›</span></button>`:`<button class="setrow" data-act="sample"><span>🧪 Load sample data</span><span class="chev">›</span></button>`}
-   <button class="setrow" data-act="erase"><span style="color:var(--danger)">Erase all data</span><span></span></button></div>
-  <p class="note">${cloudEnabled?'Saved to your account and kept on this device for offline use.':'Local mode: data is saved in this browser only. Connect Supabase to sync (see README).'}<br>${S.expenses.length} expenses stored.</p>`}
+   </div>
+  <p class="note">${cloudEnabled?'Saved to your account and kept on this device for offline use.':'Local mode: data is saved in this browser only. Connect Supabase to sync (see README).'}<br>${S.expenses.length} expenses stored.</p>
+  <button class="linkbtn" data-act="advanced" style="display:block;margin:4px auto 24px;color:var(--muted);font-weight:500">Advanced</button>`}
+
+/* ---------- advanced: restore and erase, for the head of the household only ---------- */
+const isHead=()=>!UI.household||UI.household.role==='owner';
+const headName=()=>{const m=(UI.members||[]).find(m=>m.role==='owner');return m?(m.user_id===(account&&account.id)?'you':m.display_name||m.email):'the person who created the household'};
+function openAdvanced(){const hh=UI.household;
+  openSheet(()=>`<div class="sheet-h"><button class="link l" data-close>Close</button><h2>Advanced</h2><span class="r"></span></div>
+   ${isHead()?`<div class="list-h">Danger zone</div><div class="card" style="padding:4px 16px">
+     <button class="setrow" data-do="restore"><span>♻️ Restore from backup<div class="t2">Replaces ${hh?'everything in '+esc(hh.name):'all data'} with a backup file</div></span><span class="chev">›</span></button>
+     <button class="setrow" data-do="erase"><span style="color:var(--danger)">Erase all data<div class="t2">${hh?'Deletes every expense, category, budget and recurring item for everyone in '+esc(hh.name):'Deletes everything on this device'}</div></span><span class="chev">›</span></button></div>
+     ${hh?'<p class="note">Only the head of the household (who created it) sees these options.</p>':''}`
+    :`<div class="card empty"><div class="em">🔒</div><p>Restoring a backup and erasing all data can only be done by the head of the household: ${esc(headName())}.</p></div>`}`,
+  {mount(sh,close){sh.addEventListener('click',e=>{const b=e.target.closest('[data-do]');if(!b)return;close();setTimeout(()=>b.dataset.do==='erase'?openErase():restore(),150)})}})}
+// Erase needs the household's name (or ERASE) typed out, then a last confirmation.
+function openErase(){if(!isHead())return toast('Only the head of the household can erase data');const hh=UI.household,word=hh?hh.name:'ERASE';
+  openSheet(()=>`<div class="sheet-h"><button class="link l" data-close>Cancel</button><h2>Erase all data</h2><span class="r"></span></div>
+   <p style="white-space:normal">This deletes ${hh?`every expense, category, budget and recurring item of <b>${esc(hh.name)}</b>, for everyone in the household`:'everything on this device'}. Download a backup first if you may want it back.</p>
+   <button class="btn block" data-do="backup">💾 Download backup first</button>
+   <label class="fl">Type <b>${esc(word)}</b> to confirm</label><input class="field" id="ew" autocomplete="off" autocapitalize="off" spellcheck="false">
+   <div class="actions"><button class="btn danger" data-do="erase" disabled style="flex:1">Erase everything</button></div><div class="err" id="err"></div>`,
+  {mount(sh,close){const btn=sh.querySelector('[data-do=erase]'),inp=sh.querySelector('#ew');
+    inp.addEventListener('input',()=>{btn.disabled=inp.value.trim().toLowerCase()!==word.trim().toLowerCase()});
+    sh.addEventListener('click',e=>{const b=e.target.closest('[data-do]');if(!b)return;
+      if(b.dataset.do==='backup')return backup();
+      if(b.disabled||!isHead())return;
+      if(!confirm('Last check: erase everything now?'))return;
+      const snap=JSON.stringify(S);S=defaultState();commit();close();toast('Everything erased',snap)})}})}
 
 /* ---------- sheets ---------- */
 function openSheet(build,opts={}){const ov=document.createElement('div');ov.className='overlay';ov.innerHTML='<div class="sheet" role="dialog" aria-modal="true"></div>';const sh=ov.firstElementChild;
@@ -382,7 +408,7 @@ function exportCsv(){const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
   const rows=[['Date','Category','Amount','Currency','Payment','Tags','Note','Recurring']].concat([...S.expenses].sort((a,b)=>a.date.localeCompare(b.date)).map(x=>[x.date,catById(x.catId).name,x.amount,S.settings.currency,x.pay||'',(x.tags||[]).join('; '),x.note||'',x.recurringId?'yes':'']));
   download(`expenses-${today()}.csv`,'﻿'+rows.map(r=>r.map(q).join(',')).join('\n'),'text/csv');toast('CSV exported')}
 function backup(){download(`expenses-backup-${today()}.json`,JSON.stringify(S,null,1),'application/json');toast('Backup downloaded')}
-function restore(){const i=document.createElement('input');i.type='file';i.accept='.json,application/json';i.onchange=()=>{const f=i.files[0];if(!f)return;f.text().then(t=>{let d;try{d=JSON.parse(t)}catch(e){return toast('That file is not a valid backup')}
+function restore(){if(!isHead())return toast('Only the head of the household can restore a backup');const i=document.createElement('input');i.type='file';i.accept='.json,application/json';i.onchange=()=>{const f=i.files[0];if(!f)return;f.text().then(t=>{let d;try{d=JSON.parse(t)}catch(e){return toast('That file is not a valid backup')}
   if(!d||!Array.isArray(d.categories)||!Array.isArray(d.expenses))return toast('That file is not a valid backup');
   if(!confirm(`Replace your current data with this backup (${d.expenses.length} expenses)?`))return;const snap=JSON.stringify(S);const def=defaultState();
   S=Object.assign(def,d,{settings:Object.assign(def.settings,d.settings||{}),budgets:Object.assign(def.budgets,d.budgets||{})});commit();toast('Backup restored',snap)})};i.click()}
@@ -440,7 +466,7 @@ document.addEventListener('click',e=>{
     case'hhRename':renameHousehold();break;
     case'hhNewCode':newInviteCode();break;
     case'hhLeave':leaveHousehold();break;
-    case'erase':if(confirm(UI.household?`Erase ALL expenses, categories, budgets and recurring items of "${UI.household.name}" for everyone in the household? This cannot be undone after you leave this screen.`:'Erase all expenses, categories, budgets and settings on this device?')){const snap=JSON.stringify(S);S=defaultState();commit();toast('Everything erased',snap)}break;
+    case'advanced':openAdvanced();break;
   }});
 document.addEventListener('change',e=>{const el=e.target;if(splitChange(el))return;
   if(el.dataset.change==='trendCat'){UI.trendCat=el.value;UI.barSel=null;render();return}
@@ -497,7 +523,7 @@ const rpcError=e=>{const m=String((e&&e.message)||e||'');if(/invalid_code/.test(
 async function fetchHousehold(){const r=await supabase.from('household_members').select('household_id,display_name,role,households(id,name,join_code)').eq('user_id',account.id);
   if(r.error)throw r.error;const m=r.data[0];if(!m||!m.households)return null;return{id:m.households.id,name:m.households.name,join_code:m.households.join_code,role:m.role}}
 async function fetchMembers(){const r=await supabase.from('household_members').select('user_id,display_name,email,role,joined_at').order('joined_at');
-  if(!r.error){UI.members=r.data;if(UI.household)store.set(`expenses.hh.${account.id}`,{...UI.household,members:r.data})}}
+  if(!r.error){UI.members=r.data;const mine=account&&r.data.find(m=>m.user_id===account.id);if(mine&&UI.household)UI.household.role=mine.role;if(UI.household)store.set(`expenses.hh.${account.id}`,{...UI.household,members:r.data})}}
 
 async function startUser(user){if(account&&account.id===user.id)return;account=user;hideAuth();UI.loading=true;UI.loadMsg='';render();
   let hh;try{hh=await fetchHousehold()}catch(e){const c=store.get(`expenses.hh.${user.id}`);
@@ -555,12 +581,12 @@ function showHousehold(msg){let el=$('#auth');if(!el){el=document.createElement(
    <div class="authmsg bad" role="status">${esc(msg||'')}</div>
    <button class="linkbtn" id="hout">Sign out</button></div>`;
   const q=s=>el.querySelector(s),say=m=>{q('.authmsg').textContent=m};
-  const go=async(btn,fn)=>{const dn=q('#hname').value.trim();if(!dn)return say('Enter your name first');btn.disabled=true;const t=btn.textContent;btn.textContent='One moment…';
+  const go=async(btn,fn,role)=>{const dn=q('#hname').value.trim();if(!dn)return say('Enter your name first');btn.disabled=true;const t=btn.textContent;btn.textContent='One moment…';
     const{data,error}=await fn(dn);btn.disabled=false;btn.textContent=t;
     if(error){if(/already_in_household/.test(error.message)){const u=account;account=null;return startUser(u)}return say(rpcError(error))}
-    UI.members=[];startHousehold(account,{id:data.id,name:data.name,join_code:data.join_code,role:'member'});toast(`Welcome to ${data.name}`)};
+    UI.members=[];startHousehold(account,{id:data.id,name:data.name,join_code:data.join_code,role:role||'member'});toast(`Welcome to ${data.name}`)};
   q('#hjoin').onclick=e=>{const c=q('#hcode').value.trim();if(!c)return say('Enter the invite code');go(e.target,dn=>supabase.rpc('join_household',{p_code:c,p_display_name:dn}))};
-  q('#hcreate').onclick=e=>go(e.target,dn=>supabase.rpc('create_household',{p_name:q('#hhn').value.trim()||`${dn}'s household`,p_display_name:dn}));
+  q('#hcreate').onclick=e=>go(e.target,dn=>supabase.rpc('create_household',{p_name:q('#hhn').value.trim()||`${dn}'s household`,p_display_name:dn}),'owner');
   q('#hout').onclick=()=>signOut()}
 
 async function shareInvite(){const h=UI.household;if(!h)return;const text=`Join "${h.name}" in our Expenses app: ${location.origin}\nCreate an account, then enter this invite code: ${h.join_code}`;
