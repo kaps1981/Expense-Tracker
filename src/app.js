@@ -7,7 +7,7 @@ let KEY='expenses.app.v1';
 const DEFAULT_CATS=[['Groceries','🛒','#22c55e'],['Dining Out','🍽️','#f97316'],['Transport','🚕','#3b82f6'],['Fuel','⛽','#64748b'],['Housing','🏠','#8b5cf6'],['Utilities','💡','#eab308'],['Mobile & Internet','📶','#06b6d4'],['Health','💊','#ef4444'],['Shopping','🛍️','#ec4899'],['Entertainment','🎬','#a855f7'],['Travel','✈️','#0ea5e9'],['Education','📚','#14b8a6'],['Subscriptions','🔁','#6366f1'],['Gifts & Donations','🎁','#f43f5e'],['Insurance','🛡️','#0d9488'],['Other','📦','#94a3b8']];
 const EMOJIS='🛒 🍽️ ☕ 🍕 🍺 🚕 🚌 🚇 ⛽ 🚗 🅿️ 🏠 💡 💧 🔥 📶 📱 💻 💊 🏥 🦷 💪 🧘 🛍️ 👕 👟 💄 💇 🎬 🎮 🎵 🎉 📚 🎓 ✈️ 🏨 🧳 🔁 🎁 🙏 🛡️ 🐶 👶 🧸 🧹 🔧 💼 💳 🏦 📈 🧾 📦'.split(' ');
 const COLORS=['#ef4444','#f97316','#f59e0b','#eab308','#84cc16','#22c55e','#10b981','#14b8a6','#06b6d4','#0ea5e9','#3b82f6','#6366f1','#8b5cf6','#a855f7','#d946ef','#ec4899','#f43f5e','#64748b','#94a3b8','#78716c'];
-const PAY=['Cash','Card','UPI','Bank transfer','Other'];
+const PAY=['Cash','Card','Online','Transfer','Other'];
 const CURRENCIES=[['INR','Indian rupee'],['USD','US dollar'],['EUR','Euro'],['GBP','British pound'],['AED','UAE dirham'],['ILS','Israeli shekel'],['SGD','Singapore dollar'],['AUD','Australian dollar'],['CAD','Canadian dollar'],['JPY','Japanese yen']];
 const PERIODS=[['day','Day'],['week','Week'],['month','Month'],['quarter','Quarter'],['year','Year']];
 
@@ -121,7 +121,7 @@ function chrome(){const split=UI.mode==='split',back=split&&inGroup();const mb=$
 function setMode(m,tab){UI.mode=m;store.set('expenses.mode',m);if(tab)UI.tab=tab;render();scrollTo(0,0)}
 function render(){applyTheme();chrome();
   if(UI.mode==='split'){$('#title').textContent=splitTitle();paintSync();document.querySelectorAll('#tabbar .tab').forEach(b=>b.classList.toggle('on',b.dataset.arg===SV.tab));$('#view').innerHTML=renderSplit();return}
-  $('#title').textContent={home:'Expenses',trends:'Trends',budgets:'Budgets',more:'More'}[UI.tab];paintSync();
+  $('#title').textContent={home:'Home',trends:'Trends',budgets:'Budgets',more:'More'}[UI.tab];paintSync();
   if(UI.loading&&UI.tab==='home'){$('#view').innerHTML=`<div class="card empty"><div class="em">${UI.loadMsg?'⚠️':'☁️'}</div><p style="white-space:pre-line">${esc(UI.loadMsg||'Loading your data…')}</p>${UI.loadMsg?'<button class="btn primary block" data-act="syncNow">Try again</button><div style="height:8px"></div><button class="btn block" data-act="signOut">Sign out</button>':''}</div>`;return}
   document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('on',b.dataset.arg===UI.tab));
   $('#view').innerHTML={home:renderHome,trends:renderTrends,budgets:renderBudgets,more:renderMore}[UI.tab]()}
@@ -146,7 +146,7 @@ function renderHome(){
     h+=`<button class="row" data-act="cat" data-arg="${c.id}"><span class="bubble" style="--c:${c.color}">${c.icon}</span><span class="grow"><span class="t1">${esc(c.name)}</span><span class="bar" style="--c:${c.color}"><i style="width:${Math.min(100,p*100)}%;${lim>0?`background:${pColor(p,c.color)}`:''}"></i></span></span><span class="amt">${money(v)}<span class="t2">${lim>0?`${pctTxt(p)} of ${money(lim)}`:pctTxt(v/total)}</span></span></button>`}
   h+='</div>';
   const g=groupedRows(list,UI.listLimit);
-  h+=`<div class="card"><h3>Expenses</h3>${g.html}${g.more?`<button class="btn block" data-act="more" style="margin-top:10px">Show ${Math.min(g.more,40)} more</button>`:''}</div>`;
+  h+=`<div class="card"><h3>Spending</h3>${g.html}${g.more?`<button class="btn block" data-act="more" style="margin-top:10px">Show ${Math.min(g.more,40)} more</button>`:''}</div>`;
   return h}
 
 function trendBuckets(G,catId){const n={day:30,week:12,month:12,quarter:8,year:5}[G];const out=[];const t=today();
@@ -406,20 +406,20 @@ function openSearch(){const f={q:'',cat:'',from:'',to:'',min:'',max:''};
 function download(name,text,type){const b=new Blob([text],{type});const u=URL.createObjectURL(b);const a=document.createElement('a');a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),2000)}
 function exportCsv(){const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
   const rows=[['Date','Category','Amount','Currency','Payment','Tags','Note','Recurring']].concat([...S.expenses].sort((a,b)=>a.date.localeCompare(b.date)).map(x=>[x.date,catById(x.catId).name,x.amount,S.settings.currency,x.pay||'',(x.tags||[]).join('; '),x.note||'',x.recurringId?'yes':'']));
-  download(`expenses-${today()}.csv`,'﻿'+rows.map(r=>r.map(q).join(',')).join('\n'),'text/csv');toast('CSV exported')}
-function backup(){download(`expenses-backup-${today()}.json`,JSON.stringify(S,null,1),'application/json');toast('Backup downloaded')}
+  download(`notebook-${today()}.csv`,'﻿'+rows.map(r=>r.map(q).join(',')).join('\n'),'text/csv');toast('CSV exported')}
+function backup(){download(`notebook-backup-${today()}.json`,JSON.stringify(S,null,1),'application/json');toast('Backup downloaded')}
 function restore(){if(!isHead())return toast('Only the head of the household can restore a backup');const i=document.createElement('input');i.type='file';i.accept='.json,application/json';i.onchange=()=>{const f=i.files[0];if(!f)return;f.text().then(t=>{let d;try{d=JSON.parse(t)}catch(e){return toast('That file is not a valid backup')}
   if(!d||!Array.isArray(d.categories)||!Array.isArray(d.expenses))return toast('That file is not a valid backup');
   if(!confirm(`Replace your current data with this backup (${d.expenses.length} expenses)?`))return;const snap=JSON.stringify(S);const def=defaultState();
   S=Object.assign(def,d,{settings:Object.assign(def.settings,d.settings||{}),budgets:Object.assign(def.budgets,d.budgets||{})});commit();toast('Backup restored',snap)})};i.click()}
 function loadSample(){const snap=JSON.stringify(S);const id=n=>(S.categories.find(c=>c.name===n)||{}).id;const end=parse(today());const start=addMonths(end,-13,1);
   let seed=7;const rnd=()=>{seed=(seed*16807)%2147483647;return(seed-1)/2147483646};const R=(a,b)=>Math.round((a+rnd()*(b-a))/10)*10;
-  const plan=[['Groceries',.4,200,2200,['Card','UPI']],['Dining Out',.28,250,1800,['Card','UPI']],['Transport',.35,60,450,['UPI','Cash']],['Fuel',.07,1500,3200,['Card']],['Shopping',.08,400,4500,['Card']],['Entertainment',.06,200,1400,['Card','UPI']],['Health',.04,150,2500,['UPI','Card']],['Gifts & Donations',.02,500,3000,['UPI']],['Travel',.008,4000,18000,['Card']],['Education',.012,500,3000,['Bank transfer']],['Other',.05,80,900,['Cash','UPI']]];
-  const notes={Groceries:['BigBasket','Vegetables','Supermarket','Milk & bread'],'Dining Out':['Lunch','Coffee','Dinner out','Swiggy'],Transport:['Uber','Metro','Auto'],Shopping:['Amazon','Clothes','Shoes'],Entertainment:['Movie','Concert'],Health:['Pharmacy','Doctor'],Travel:['Flights','Hotel']};
+  const plan=[['Groceries',.4,200,2200,['Card','Online']],['Dining Out',.28,250,1800,['Card','Online']],['Transport',.35,60,450,['Online','Cash']],['Fuel',.07,1500,3200,['Card']],['Shopping',.08,400,4500,['Card']],['Entertainment',.06,200,1400,['Card','Online']],['Health',.04,150,2500,['Online','Card']],['Gifts & Donations',.02,500,3000,['Online']],['Travel',.008,4000,18000,['Card']],['Education',.012,500,3000,['Transfer']],['Other',.05,80,900,['Cash','Online']]];
+  const notes={Groceries:['Fruit','Vegetables','Supermarket','Milk & bread'],'Dining Out':['Lunch','Coffee','Dinner out','Takeaway'],Transport:['Taxi','Metro','Bus'],Shopping:['Home items','Clothes','Shoes'],Entertainment:['Movie','Concert'],Health:['Pharmacy','Doctor'],Travel:['Flights','Hotel']};
   const add=(cat,date,amt,pay)=>{const n=notes[cat];S.expenses.push({id:uid(),amount:amt,catId:id(cat),date:iso(date),note:n&&rnd()<.6?n[Math.floor(rnd()*n.length)]:'',pay,tags:cat==='Travel'?['trip']:[],created:Date.now(),sample:true})};
   for(let d=start;d<=end;d=addDays(d,1)){const wk=d.getDay()===0||d.getDay()===6;
     for(const[c,p,a,b,pays]of plan)if(rnd()<p*(wk&&c==='Dining Out'?1.8:1))add(c,d,R(a,b),pays[Math.floor(rnd()*pays.length)]);
-    if(d.getDate()===1)add('Housing',d,25000,'Bank transfer');if(d.getDate()===5)add('Utilities',d,R(1800,3600),'UPI');
+    if(d.getDate()===1)add('Housing',d,25000,'Transfer');if(d.getDate()===5)add('Utilities',d,R(1800,3600),'Online');
     if(d.getDate()===10)add('Mobile & Internet',d,999,'Card');if(d.getDate()===15)add('Subscriptions',d,649,'Card');}
   if(!(S.budgets.overall>0)){S.budgets.overall=70000;Object.assign(S.budgets.cats,{[id('Dining Out')]:6000,[id('Groceries')]:14000,[id('Shopping')]:5000})}
   commit();toast('Sample data loaded',snap)}
@@ -484,13 +484,19 @@ function paintSync(){const b=$('#syncBadge');if(!b)return;const show=syncState==
 /* ---------- account ---------- */
 function showAuth(mode,msg,isErr){let el=$('#auth');if(!el){el=document.createElement('div');el.id='auth';document.body.append(el)}
   const up=mode==='up';el.hidden=false;
-  el.innerHTML=`<form class="authbox" novalidate><div class="authlogo">💸</div><h1>Expenses</h1><p class="muted">${up?'Create your account. Your data is private to you.':'Sign in to see your expenses on any device.'}</p>
+  el.innerHTML=`<form class="authbox" novalidate><div class="authlogo">📒</div><h1>Our Notebook</h1>
+   <p class="muted">A private notebook for keeping track of shared household costs and trips with family and friends.</p>
+   <p class="authsub">${up?'Create your account. Only you and the people you invite can see your notebook.':'Sign in to open your notebook on any device.'}</p>
    <input class="field" type="email" name="email" placeholder="Email" autocomplete="email" required>
    <input class="field" type="password" name="password" placeholder="Password${up?' (at least 8 characters)':''}" autocomplete="${up?'new-password':'current-password'}" minlength="8" required>
    <div class="authmsg ${isErr?'bad':''}" role="status">${esc(msg||'')}</div>
    <button class="save" type="submit" style="width:100%">${up?'Create account':'Sign in'}</button>
    <button class="linkbtn" type="button" data-auth="${up?'in':'up'}">${up?'I already have an account':'New here? Create an account'}</button>
-   ${up?'':'<button class="linkbtn small" type="button" data-auth="forgot">Forgot password?</button>'}</form>`;
+   ${up?'':'<button class="linkbtn small" type="button" data-auth="forgot">Forgot password?</button>'}
+   <details class="about"><summary>About this app</summary>
+    <p>Our Notebook is a small personal app made for one family and its friends. It is not a commercial service and is not linked to any other company or website.</p>
+    <p>You sign up with your email and a password of your choice, and that is all it asks for. What you write is kept in a private database that only you, and the people you invite into your household or a group, can read.</p>
+    <p>You can download a copy of your data at any time from the app.</p></details></form>`;
   const f=el.querySelector('form');const em=f.email,pw=f.password;const prev=showAuth._email;if(prev)em.value=prev;
   const say=(m,bad)=>{const d=f.querySelector('.authmsg');d.textContent=m;d.classList.toggle('bad',!!bad)};
   f.addEventListener('click',e=>{const b=e.target.closest('[data-auth]');if(!b)return;showAuth._email=em.value;
@@ -589,7 +595,7 @@ function showHousehold(msg){let el=$('#auth');if(!el){el=document.createElement(
   q('#hcreate').onclick=e=>go(e.target,dn=>supabase.rpc('create_household',{p_name:q('#hhn').value.trim()||`${dn}'s household`,p_display_name:dn}),'owner');
   q('#hout').onclick=()=>signOut()}
 
-async function shareInvite(){const h=UI.household;if(!h)return;const text=`Join "${h.name}" in our Expenses app: ${location.origin}\nCreate an account, then enter this invite code: ${h.join_code}`;
+async function shareInvite(){const h=UI.household;if(!h)return;const text=`Join "${h.name}" in Our Notebook: ${location.origin}\nCreate an account, then enter this invite code: ${h.join_code}`;
   if(navigator.share){try{await navigator.share({title:'Join our household',text});return}catch(e){if(e&&e.name==='AbortError')return}}
   try{await navigator.clipboard.writeText(text);toast('Invite copied. Paste it in a message')}catch(e){prompt('Copy this invite:',text)}}
 function renameHousehold(){const h=UI.household;openSheet(()=>`<div class="sheet-h"><button class="link l" data-close>Cancel</button><h2>Household name</h2><span class="r"></span></div>

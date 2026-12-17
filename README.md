@@ -1,6 +1,6 @@
-# Expenses
+# Our Notebook
 
-A simple, fast expense tracker for your phone. Add an expense in three taps (**+**, category, amount), see where
+Our Notebook: a simple, fast app for your phone to keep track of household spending. Add an expense in three taps (**+**, category, amount), see where
 your money goes by day, week, month, quarter or year, and keep an eye on budgets and trends. It installs on an
 iPhone home screen like an app, works offline, and syncs to your own free Supabase database.
 
@@ -23,7 +23,7 @@ iPhone home screen like an app, works offline, and syncs to your own free Supaba
   expenses, categories, budgets and recurring items; each expense shows who added it. The theme stays per phone.
 - **Split with friends** (menu ☰ > Split with friends): groups for trips, flats or dinners. Adding an expense is
   just how much, who paid, the date and who shared it (split equally; a note is optional). Balances, the fewest
-  payments to settle up, pay with a UPI app, record a payment, stats per group, friends across groups, activity,
+  payments to settle up, mark a debt as settled, stats per group, friends across groups, activity,
   and an invite link (group > People > Share invite, or the Invite button on the group): a friend opens it,
   creates an account, enters their name and taps their own name in the group. No family household needed.
   **Activity** is a history kept by the database: every add, edit (old → new) and delete, people joining and

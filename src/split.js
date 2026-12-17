@@ -1,5 +1,5 @@
 // Split with friends: screens. Groups, a quick "who paid, how much, when, shared with whom" sheet,
-// balances with the fewest payments to settle, friends, activity and your UPI ID.
+// balances with the fewest payments to settle, friends and activity.
 import { allocate, sharesOf, balances, simplify, pairwise, toCents, fromCents } from './splitMath.js';
 import { createSplitStore } from './splitStore.js';
 
@@ -10,8 +10,7 @@ export function initSplit(ctx) { C = ctx; }
 
 const AVC = ['#0a84ff', '#ff9f0a', '#30b158', '#bf5af2', '#ff375f', '#0fb5d6', '#d9a300', '#ac8e68', '#5e5ce6', '#e0533d'];
 const GEMOJI = '🏖️ ✈️ 🏔️ 🏕️ 🚗 🏠 🎉 🍻 🍽️ 💑 ⚽ 🎓 🎂 🛳️ 🗺️ 👥'.split(' ');
-const SPAY = ['UPI', 'Cash', 'Bank transfer', 'Card', 'Other'];
-const UPI_RE = /^[\w.\-]{2,}@[a-zA-Z]{2,}$/;
+const SPAY = ['Cash', 'Online', 'Transfer', 'Other'];
 export const IC = {
   menu: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
   back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
@@ -59,7 +58,6 @@ const code = g => (g.join_code || '').length === 8 ? g.join_code.slice(0, 4) + '
 const hash = s => { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.charCodeAt(0)) | 0; return Math.abs(h); };
 const colorOf = (g, m) => AVC[Math.max(0, membersOf(g.id).findIndex(x => x.id === m.id)) % AVC.length];
 const myName = () => { for (const m of D().members) if (isMe(m)) return m.name; return C.defaultName() || 'Me'; };
-const myUpi = () => { for (const m of D().members) if (isMe(m) && m.upi) return m.upi; return ''; };
 const ts = v => (v ? new Date(v).getTime() : Date.now());
 
 /* ---------- money in whole cents ---------- */
@@ -143,7 +141,7 @@ function groupView(g) {
    <div style="margin-top:12px;font-size:17px;font-weight:700">${balLine(v, cur)}</div>
    <div class="gstats"><div><div class="k">Group spent</div><div class="v">${cm(spent(g), cur)}</div></div><div><div class="k">Your share</div><div class="v">${cm(myShare(g), cur)}</div></div></div>
    <div class="gbtns"><button class="btn primary" data-act="sp_settle" data-arg="${g.id}">Settle up</button><button class="btn" data-act="sp_add">＋ Expense</button><button class="btn" data-act="sp_share" data-arg="${g.id}">Share</button></div></div>`;
-  h += C.seg('sp_gtab', [['expenses', 'Expenses'], ['balances', 'Balances'], ['stats', 'Stats'], ['people', 'People']], V.gtab);
+  h += C.seg('sp_gtab', [['expenses', 'Spending'], ['balances', 'Balances'], ['stats', 'Stats'], ['people', 'People']], V.gtab);
   // Friends who have not opened the app yet: one tap to send them the invite link.
   const away = SS.local ? [] : live(g).filter(m => !m.user_id);
   if (away.length) h += `<div class="card invitebar"><span class="grow t2" style="white-space:normal">${C.esc(away.slice(0, 3).map(m => m.name).join(', ') + (away.length > 3 ? ` and ${away.length - 3} more` : ''))} ${away.length > 1 ? 'are' : 'is'} not on the app yet. Send the link so they can add expenses too.</span><button class="btn primary" data-act="sp_invite" data-arg="${g.id}">Invite</button></div>`;
@@ -181,7 +179,7 @@ function balancesView(g, net) {
   for (const d of Dd) {
     const to = mem(g, d.to), from = mem(g, d.from);
     h += `<div class="payrow"><span class="who">${av(g, from, 26)}<span>${C.esc(nm(g, d.from))}</span><span class="arrow">→</span>${av(g, to, 26)}<span>${C.esc(nm(g, d.to))}</span></span><b style="font-variant-numeric:tabular-nums">${cm(d.amount, cur)}</b></div>
-     <div class="payacts">${g.currency === 'INR' && isMe(from) && to.upi ? `<button class="sbtn upi" data-act="sp_rec" data-arg="${g.id}|${d.from}|${d.to}|${d.amount}">Pay with UPI</button>` : ''}${isMe(to) ? `<button class="sbtn" data-act="sp_remind" data-arg="${g.id}|${d.from}|${d.amount}">Remind</button>` : ''}<button class="sbtn primary" data-act="sp_rec" data-arg="${g.id}|${d.from}|${d.to}|${d.amount}">Record payment</button></div>`;
+     <div class="payacts">${isMe(to) ? `<button class="sbtn" data-act="sp_remind" data-arg="${g.id}|${d.from}|${d.amount}">Remind</button>` : ''}<button class="sbtn primary" data-act="sp_rec" data-arg="${g.id}|${d.from}|${d.to}|${d.amount}">Mark as settled</button></div>`;
   }
   h += `<div class="setrow" style="border-bottom:0"><span>Simplify debts<div class="t2" style="white-space:normal">On: the fewest payments. Off: everyone pays back exactly the people who paid for them.</div></span><label class="switch"><input type="checkbox" data-gsimp="${g.id}" ${g.simplify ? 'checked' : ''}><i></i></label></div></div>
    <button class="btn block" data-act="sp_share" data-arg="${g.id}">Share summary</button>`;
@@ -206,7 +204,7 @@ function statsView(g) {
   return h + `<div class="card"><h3>By day</h3>${C.barChart(data, -1, false)}</div><button class="btn block" data-act="sp_csv" data-arg="${g.id}">Export this group to CSV</button>`;
 }
 function peopleView(g, net) {
-  let h = `<div class="card" style="padding:4px 16px">${membersOf(g.id).map(m => `<button class="row" data-act="sp_member" data-arg="${m.id}">${av(g, m, 36)}<span class="grow"><span class="t1">${C.esc(isMe(m) ? m.name + ' (you)' : m.name)}${m.left_group && !isMe(m) ? '<span class="left-tag">left</span>' : ''}</span><span class="t2">${m.user_id ? 'On the app' : 'Not on the app yet'}${m.upi ? ' · UPI ' + C.esc(m.upi) : ''}</span></span><span class="amt">${net[m.id] ? cm(Math.abs(net[m.id]), g.currency) : ''}<span class="t2">${net[m.id] > 0 ? 'gets back' : net[m.id] < 0 ? 'owes' : 'settled'}</span></span></button>`).join('')}</div>
+  let h = `<div class="card" style="padding:4px 16px">${membersOf(g.id).map(m => `<button class="row" data-act="sp_member" data-arg="${m.id}">${av(g, m, 36)}<span class="grow"><span class="t1">${C.esc(isMe(m) ? m.name + ' (you)' : m.name)}${m.left_group && !isMe(m) ? '<span class="left-tag">left</span>' : ''}</span><span class="t2">${m.user_id ? 'On the app' : 'Not on the app yet'}</span></span><span class="amt">${net[m.id] ? cm(Math.abs(net[m.id]), g.currency) : ''}<span class="t2">${net[m.id] > 0 ? 'gets back' : net[m.id] < 0 ? 'owes' : 'settled'}</span></span></button>`).join('')}</div>
    <button class="btn block" data-act="sp_addm" data-arg="${g.id}">＋ Add people</button>`;
   if (!SS.local) h += `<div class="card" style="margin-top:12px"><h3>Invite with a link</h3><div class="t2" style="white-space:normal">Friends open the link, sign in and pick their name. Their past balances carry over.</div><div class="codebox">${C.esc(code(g))}</div><div class="fbtn"><button class="btn primary" data-act="sp_invite" data-arg="${g.id}">Share invite</button><button class="btn" data-act="sp_newcode" data-arg="${g.id}">New code</button></div></div>`;
   return h;
@@ -262,7 +260,6 @@ function hChanges(a) {
     if ((b.method || '') !== (n.method || '')) out.push(['Method', b.method || '-', n.method || '-']);
   } else if (a.action === 'member_edited') {
     if (b.name !== n.name) out.push(['Name', b.name, n.name]);
-    if ((b.upi || '') !== (n.upi || '')) out.push(['UPI', b.upi || '-', n.upi || '-']);
     if (!!b.left_group !== !!n.left_group) out.push(['In the group', b.left_group ? 'no' : 'yes', n.left_group ? 'no' : 'yes']);
   } else if (a.action === 'group_edited') {
     if (b.name !== n.name) out.push(['Name', b.name, n.name]);
@@ -340,8 +337,7 @@ function openHistory(id) {
       else if (b.dataset.do === 'open') { close(); setTimeout(() => splitAct('sp_x', a.item_id), 150); } }); } });
 }
 function meView() {
-  return `<div class="list-h">You</div><div class="card"><label class="fl" style="margin-top:0">Your name in groups</label><input class="field" data-spme="name" value="${C.esc(D().members.some(isMe) ? myName() : '')}" placeholder="${C.esc(C.defaultName() || 'Your name')}" maxlength="40" autocomplete="off">
-   <label class="fl">Your UPI ID</label><input class="field" data-spme="upi" value="${C.esc(myUpi())}" placeholder="name@okhdfcbank" autocomplete="off" autocapitalize="off" spellcheck="false"><div class="t2" style="white-space:normal;margin-top:6px">Friends who owe you get a "Pay with UPI" button with the amount filled in. Saved in all your groups.</div></div>
+  return `<div class="list-h">You</div><div class="card"><label class="fl" style="margin-top:0">Your name in groups</label><input class="field" data-spme="name" value="${C.esc(D().members.some(isMe) ? myName() : '')}" placeholder="${C.esc(C.defaultName() || 'Your name')}" maxlength="40" autocomplete="off"><div class="t2" style="white-space:normal;margin-top:6px">Shown to the people in your groups. Saved in all your groups.</div></div>
   <div class="list-h">Data</div><div class="card" style="padding:4px 16px">
    <button class="setrow" data-act="sp_csv"><span>📄 Export all groups to CSV</span><span class="chev">›</span></button>
    ${SS.local ? '' : '<button class="setrow" data-act="sp_retry"><span>🔄 Sync now</span><span class="chev">›</span></button>'}</div>
@@ -354,8 +350,8 @@ export function openDrawer() {
   const t = SS && SS.loaded ? myTotals() : { owed: {}, owe: {} };
   const sum0 = Object.keys(t.owed).length ? `You're owed ${curList(t.owed)}` : Object.keys(t.owe).length ? `You owe ${curList(t.owe)}` : 'Trips, flatmates, dinners';
   const ov = document.createElement('div'); ov.className = 'dov';
-  ov.innerHTML = `<nav class="drawer" aria-label="Main menu"><div class="brand">Expenses</div>
-   <button class="ditem ${C.mode() === 'personal' ? 'on' : ''}" data-dr="personal"><span class="bubble" style="--c:#0a84ff">💰</span><span class="grow"><span class="t1">My expenses</span><span class="t2">Spending, budgets, trends</span></span></button>
+  ov.innerHTML = `<nav class="drawer" aria-label="Main menu"><div class="brand">Our Notebook</div>
+   <button class="ditem ${C.mode() === 'personal' ? 'on' : ''}" data-dr="personal"><span class="bubble" style="--c:#0a84ff">💰</span><span class="grow"><span class="t1">My spending</span><span class="t2">Budgets and trends</span></span></button>
    <button class="ditem ${C.mode() === 'split' ? 'on' : ''}" data-dr="split"><span class="bubble" style="--c:#30b158">👥</span><span class="grow"><span class="t1">Split with friends</span><span class="t2 ${Object.keys(t.owed).length ? 'pos' : Object.keys(t.owe).length ? 'neg' : ''}">${C.esc(sum0)}</span></span></button>
    <div class="list-h">Quick actions</div>
    <button class="qa" data-dr="addMine"><span>➕</span>Add my expense</button>
@@ -469,11 +465,10 @@ function openSettle(o) {
     return;
   }
   const me = meOf(g), Dd = debts(g), first = Dd.find(d => d.from === me.id) || Dd.find(d => d.to === me.id) || Dd[0];
-  const st = { from: o.from || (first ? first.from : me.id), to: o.to || (first ? first.to : (live(g).find(m => !isMe(m)) || me).id), amount: o.amount ? fromCents(o.amount) : first ? fromCents(first.amount) : '', method: 'UPI', date: C.today(), note: '' };
+  const st = { from: o.from || (first ? first.from : me.id), to: o.to || (first ? first.to : (live(g).find(m => !isMe(m)) || me).id), amount: o.amount ? fromCents(o.amount) : first ? fromCents(first.amount) : '', method: 'Cash', date: C.today(), note: '' };
   const opts = sel => membersOf(g.id).map(m => `<option value="${m.id}" ${m.id === sel ? 'selected' : ''}>${C.esc(isMe(m) ? 'You' : m.name)}</option>`).join('');
   const owed = () => { const d = debts(g).find(d => d.from === st.from && d.to === st.to); return d ? d.amount : 0; };
   C.openSheet(() => { const to = mem(g, st.to), from = mem(g, st.from), ow = owed();
-    const upi = st.method === 'UPI' && isMe(from) && g.currency === 'INR';
     return `<div class="sheet-h"><button class="link l" data-close>Cancel</button><h2>Settle up</h2><button class="link r" data-do="save">Save</button></div>
     <div class="t2" style="text-align:center">${C.esc(g.name)}</div>
     <div class="card" style="text-align:center"><div style="display:flex;justify-content:center;align-items:center;gap:12px">${av(g, from, 46)}<span class="muted" style="font-size:22px">→</span>${av(g, to, 46)}</div>
@@ -483,12 +478,11 @@ function openSettle(o) {
     <div class="chips" id="smeth">${SPAY.map(p => `<button class="chip ${st.method === p ? 'on' : ''}" data-pm="${C.esc(p)}">${C.esc(p)}</button>`).join('')}</div>
     <label class="fl">Date</label><input class="field" type="date" id="sdate" value="${st.date}">
     <input class="field" id="snote" placeholder="Note (optional)" maxlength="80" value="${C.esc(st.note)}" autocomplete="off">
-    ${upi ? (to.upi ? `<a class="btn block" id="upibtn" style="margin-top:12px;background:#5f259f;color:#fff;text-decoration:none" href="${C.esc(upiLink(to.upi, to.name, toCents(st.amount), g.name))}">Pay ${C.esc(st.amount ? cm(toCents(st.amount), 'INR') : '')} with a UPI app</a><p class="note" style="margin-top:8px">Opens GPay, PhonePe or Paytm. Come back and tap Record payment.</p>` : `<p class="note">${C.esc(to.name)} has no UPI ID saved. They can add it under Split → Me.</p>`) : ''}
-    <div class="err"></div><button class="save" style="width:100%;margin-top:14px" data-do="save">Record payment</button>`; },
+    <div class="err"></div><button class="save" style="width:100%;margin-top:14px" data-do="save">Save settlement</button>`; },
   { live: true, mount(sh, close, ov) {
     sh.querySelector('#sfrom').addEventListener('change', e => { st.from = e.target.value; ov._paint(); });
     sh.querySelector('#sto').addEventListener('change', e => { st.to = e.target.value; ov._paint(); });
-    sh.querySelector('#samt').addEventListener('input', e => { st.amount = e.target.value; const a = sh.querySelector('#upibtn'); if (a) { const to = mem(g, st.to); a.href = upiLink(to.upi, to.name, toCents(st.amount), g.name); a.textContent = `Pay ${st.amount ? cm(toCents(st.amount), 'INR') : ''} with a UPI app`; } });
+    sh.querySelector('#samt').addEventListener('input', e => { st.amount = e.target.value; });
     sh.querySelector('#sdate').addEventListener('change', e => { st.date = e.target.value || C.today(); });
     sh.querySelector('#snote').addEventListener('input', e => { st.note = e.target.value; });
     onClick(sh, e => { const b = e.target.closest('[data-pm],[data-do]'); if (!b) return;
@@ -503,7 +497,6 @@ function openSettle(o) {
     });
   } });
 }
-const upiLink = (pa, pn, cents, tn) => `upi://pay?pa=${encodeURIComponent(pa || '')}&pn=${encodeURIComponent(pn || '')}${cents > 0 ? `&am=${(cents / 100).toFixed(2)}` : ''}&cu=INR&tn=${encodeURIComponent(tn || '')}`;
 
 /* ---------- sharing ---------- */
 function openShare(title, text) {
@@ -519,11 +512,11 @@ function summaryText(g) {
   const net = netOf(g), cur = g.currency, L = [`${g.emoji || ''} ${g.name}`.trim(), `Total spent: ${cm(spent(g), cur)} (${live(g).length} people)`, '', 'Balances:'];
   for (const m of membersOf(g.id)) { const v = net[m.id] || 0; if (!v && m.left_group) continue; L.push(`• ${isMe(m) ? myName() : m.name}: ${v > 0 ? 'gets back ' + cm(v, cur) : v < 0 ? 'owes ' + cm(-v, cur) : 'settled up'}`); }
   const Dd = debts(g); L.push('', Dd.length ? 'To settle up:' : 'Everyone is settled up 🎉');
-  for (const d of Dd) { const to = mem(g, d.to), from = mem(g, d.from); L.push(`• ${isMe(from) ? myName() : from.name} pays ${isMe(to) ? myName() : to.name} ${cm(d.amount, cur)}${to.upi ? ` (UPI ${to.upi})` : ''}`); }
+  for (const d of Dd) { const to = mem(g, d.to), from = mem(g, d.from); L.push(`• ${isMe(from) ? myName() : from.name} pays ${isMe(to) ? myName() : to.name} ${cm(d.amount, cur)}`); }
   return L.join('\n');
 }
-const remindText = (g, from, amount) => `Hi ${mem(g, from).name}! Quick reminder from "${g.name}": you owe me ${cm(amount, g.currency)}.${meOf(g).upi ? ` You can pay by UPI to ${meOf(g).upi}.` : ''} Thanks!`;
-const inviteText = (g, name) => `${name ? `Hi ${name}! ` : ''}Join "${g.name}" in our Expenses app so we can split costs:\n${location.origin}/?join=${g.join_code}\nOr enter the code ${code(g)} under ☰ → Split with friends → Join with a code.`;
+const remindText = (g, from, amount) => `Hi ${mem(g, from).name}! Quick reminder from "${g.name}": you owe me ${cm(amount, g.currency)}. Thanks!`;
+const inviteText = (g, name) => `${name ? `Hi ${name}! ` : ''}Join "${g.name}" in Our Notebook so we can split costs:\n${location.origin}/?join=${g.join_code}\nOr enter the code ${code(g)} under ☰ → Split with friends → Join with a code.`;
 
 /* ---------- groups ---------- */
 function openGroupForm(g0) {
@@ -577,15 +570,14 @@ function openMember(g, mid) {
   C.openSheet(() => `<div class="sheet-h"><button class="link l" data-close>Cancel</button><h2>${isMe(m) ? 'You' : 'Person'}</h2><button class="link r" data-do="save">Save</button></div>
     <div style="display:flex;justify-content:center;margin:8px 0">${av(g, m, 64)}</div>
     <label class="fl">Name</label><input class="field" id="mname" value="${C.esc(m.name)}" maxlength="40" autocomplete="off">
-    <label class="fl">UPI ID (optional)</label><input class="field" id="mupi" value="${C.esc(m.upi || '')}" placeholder="name@okaxis" autocomplete="off" autocapitalize="off" spellcheck="false">
     <div class="card" style="margin-top:14px"><b>${balLine(net, g.currency, isMe(m) ? '' : m.name)}</b><div class="t2">${m.user_id ? 'On the app' : 'Not on the app yet'}</div></div>
     ${isMe(m) ? (SS.local ? '' : '<button class="btn danger block" data-do="leave">Leave group</button>')
       : `${m.user_id || SS.local ? '' : `<button class="btn primary block" data-do="inv">Send ${C.esc(m.name)} the invite</button><div style="height:8px"></div>`}${m.user_id && !SS.local ? '' : `<button class="btn danger block" data-do="rm">${m.left_group ? 'Bring back into the group' : 'Remove from group'}</button>`}`}
     <div class="err"></div>`,
   { mount(sh, close) { onClick(sh, async e => { const b = e.target.closest('[data-do]'); if (!b) return; const d = b.dataset.do;
-    if (d === 'save') { const n = sh.querySelector('#mname').value.trim(), u = sh.querySelector('#mupi').value.trim();
-      if (!n) return shake(sh, 'Enter a name'); if (u && !UPI_RE.test(u)) return shake(sh, 'That does not look like a UPI ID (name@bank)');
-      SS.write([{ t: 'members', op: 'update', id: m.id, row: { name: n, upi: u } }]); C.toast('Saved'); close(); }
+    if (d === 'save') { const n = sh.querySelector('#mname').value.trim();
+      if (!n) return shake(sh, 'Enter a name');
+      SS.write([{ t: 'members', op: 'update', id: m.id, row: { name: n } }]); C.toast('Saved'); close(); }
     else if (d === 'inv') { close(); setTimeout(() => openShare('Invite', inviteText(g, m.name)), 150); }
     else if (d === 'rm') {
       if (m.left_group) { SS.write([{ t: 'members', op: 'update', id: m.id, row: { left_group: false } }]); C.toast(`${m.name} is back`); return close(); }
@@ -613,7 +605,7 @@ function openAddPeople(g) {
       else if (b.dataset.do === 'save') {
         if (sh.querySelector('#pname').value.trim() && !addn()) return; if (!names.length) return shake(sh, 'Type a name first');
         const t0 = Date.now();
-        SS.write(names.map((n, i) => ({ t: 'members', op: 'insert', id: SS.uuid(), row: { group_id: g.id, name: n, user_id: null, upi: '', left_group: false, created_at: new Date(t0 + i).toISOString() } })));
+        SS.write(names.map((n, i) => ({ t: 'members', op: 'insert', id: SS.uuid(), row: { group_id: g.id, name: n, user_id: null, left_group: false, created_at: new Date(t0 + i).toISOString() } })));
         C.toast(`${names.length} added to ${g.name}`); close();
       } });
   } });
@@ -715,8 +707,8 @@ export function splitChange(el) {
   const v = el.value.trim(), mine = D().members.filter(isMe);
   if (!mine.length) { C.toast('Create or join a group first'); return true; }
   if (k === 'name' && !v) { C.toast('Enter a name'); return true; }
-  if (k === 'upi' && v && !UPI_RE.test(v)) { C.toast('That does not look like a UPI ID (name@bank)'); return true; }
-  SS.write(mine.map(m => ({ t: 'members', op: 'update', id: m.id, row: k === 'name' ? { name: v } : { upi: v } })));
-  C.toast(k === 'name' ? 'Name saved' : 'UPI ID saved');
+  if (k !== 'name') return true;
+  SS.write(mine.map(m => ({ t: 'members', op: 'update', id: m.id, row: { name: v } })));
+  C.toast('Name saved');
   return true;
 }

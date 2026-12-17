@@ -6,7 +6,7 @@ import { isNetwork } from './syncEngine.js';
 const TABLE = { groups: 'split_groups', members: 'split_members', expenses: 'split_expenses' };
 const FIELDS = {
   groups: ['name', 'emoji', 'currency', 'join_code', 'simplify', 'archived'],
-  members: ['id', 'group_id', 'name', 'upi', 'left_group'],
+  members: ['id', 'group_id', 'name', 'left_group'],
   expenses: ['id', 'group_id', 'kind', 'note', 'amount', 'expense_date', 'paid_by', 'shared_with', 'to_member', 'method'],
 };
 const pick = (row, keys) => Object.fromEntries(keys.filter(k => k in row).map(k => [k, row[k]]));
@@ -161,7 +161,7 @@ export function createSplitStore({ client, uid, store, onChange = () => {}, onSt
     const id = uuid();
     data.groups.push({ id, name, emoji, currency, join_code: '', simplify: true, archived: false, created_by: me, created_at: new Date().toISOString() });
     [[myName, me], ...others.map(n => [n, null])].forEach(([n, u], i) =>
-      data.members.push({ id: uuid(), group_id: id, name: n, user_id: u, upi: '', left_group: false, created_at: new Date(Date.now() + i).toISOString() }));
+      data.members.push({ id: uuid(), group_id: id, name: n, user_id: u, left_group: false, created_at: new Date(Date.now() + i).toISOString() }));
     logLocal('group_created', id, id, null, { ...data.groups[data.groups.length - 1] });
     for (const m of data.members) if (m.group_id === id) logLocal(m.user_id ? 'member_joined' : 'member_added', id, m.id, null, { ...m });
     persist(); onChange(); return id;
