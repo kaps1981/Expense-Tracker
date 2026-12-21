@@ -232,3 +232,7 @@ label.fl{display:block;font-size:13px;font-weight:600;color:var(--muted);margin:
 .about summary{cursor:pointer;text-align:center;color:var(--accent);font-weight:600;list-style:none}
 .about summary::-webkit-details-marker{display:none}
 .about p{margin:10px 0 0;line-height:1.45}
+.wlist{list-style:none;padding:0;margin:4px 0 14px;text-align:left;display:flex;flex-direction:column;gap:10px}
+.wlist li{background:var(--card);border-radius:14px;padding:12px 14px;font-size:15px;line-height:1.4}
+.wnote{font-size:13px;color:var(--muted);line-height:1.45}
+.wlinks{margin:16px 0 0;font-size:14px;color:var(--muted)}.wlinks a{color:var(--accent);text-decoration:none;font-weight:600}

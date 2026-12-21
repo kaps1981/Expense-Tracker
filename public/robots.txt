@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://expense-tracker-nu-seven-46.vercel.app/sitemap.xml

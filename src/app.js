@@ -482,8 +482,24 @@ function syncText(){return{local:'Local mode',syncing:'Syncing…',synced:'All c
 function paintSync(){const b=$('#syncBadge');if(!b)return;const show=syncState==='offline'||syncState==='error'||syncState==='local';b.hidden=!show;b.textContent=syncState==='offline'?'Offline':syncState==='local'?'Local only':'Sync issue';b.className='badge'+(syncState==='error'?' bad':'');b.title=syncText()}
 
 /* ---------- account ---------- */
+function showWelcome(el){
+  // First screen for a signed-out visitor: what the app is, in plain words, with no form on it. The sign-in form
+  // opens only from a button, and the About and Privacy pages are plain public pages anyone can read.
+  el.innerHTML=`<div class="authbox welcome"><div class="authlogo">📒</div><h1>Our Notebook</h1>
+   <p class="muted">A small private notebook that a family and its friends use together to note shared household costs and trips, so everyone knows who paid for what.</p>
+   <ul class="wlist">
+    <li><b>Household notes.</b> Write down what the home spends and see simple monthly totals and budgets.</li>
+    <li><b>Trips with friends.</b> Make a group, note who paid, and see who owes whom. Paying each other happens outside the app.</li>
+    <li><b>History you can trust.</b> Every change in a group is kept in a log that members can read.</li>
+   </ul>
+   <p class="wnote">This is a personal project, not a company or a commercial service. It has no ads, sells nothing and never asks for card or bank details.</p>
+   <button class="save" type="button" data-auth="in" style="width:100%">Open my notebook</button>
+   <button class="linkbtn" type="button" data-auth="up">New here? Create an account</button>
+   <p class="wlinks"><a href="/about.html">About</a> · <a href="/privacy.html">Privacy</a></p></div>`;
+  el.querySelectorAll('[data-auth]').forEach(b=>b.onclick=()=>showAuth(b.dataset.auth))}
 function showAuth(mode,msg,isErr){let el=$('#auth');if(!el){el=document.createElement('div');el.id='auth';document.body.append(el)}
-  const up=mode==='up';el.hidden=false;
+  el.hidden=false;if(mode==='welcome')return showWelcome(el);
+  const up=mode==='up';
   el.innerHTML=`<form class="authbox" novalidate><div class="authlogo">📒</div><h1>Our Notebook</h1>
    <p class="muted">A private notebook for keeping track of shared household costs and trips with family and friends.</p>
    <p class="authsub">${up?'Create your account. Only you and the people you invite can see your notebook.':'Sign in to open your notebook on any device.'}</p>
@@ -496,7 +512,8 @@ function showAuth(mode,msg,isErr){let el=$('#auth');if(!el){el=document.createEl
    <details class="about"><summary>About this app</summary>
     <p>Our Notebook is a small personal app made for one family and its friends. It is not a commercial service and is not linked to any other company or website.</p>
     <p>You sign up with your email and a password of your choice, and that is all it asks for. What you write is kept in a private database that only you, and the people you invite into your household or a group, can read.</p>
-    <p>You can download a copy of your data at any time from the app.</p></details></form>`;
+    <p>You can download a copy of your data at any time from the app.</p></details>
+   <p class="wlinks"><a href="/about.html">About</a> · <a href="/privacy.html">Privacy</a></p></form>`;
   const f=el.querySelector('form');const em=f.email,pw=f.password;const prev=showAuth._email;if(prev)em.value=prev;
   const say=(m,bad)=>{const d=f.querySelector('.authmsg');d.textContent=m;d.classList.toggle('bad',!!bad)};
   f.addEventListener('click',e=>{const b=e.target.closest('[data-auth]');if(!b)return;showAuth._email=em.value;
@@ -509,6 +526,7 @@ function showAuth(mode,msg,isErr){let el=$('#auth');if(!el){el=document.createEl
     const{data,error}=up?await supabase.auth.signUp({email,password,options:{emailRedirectTo:location.origin}}):await supabase.auth.signInWithPassword({email,password});
     btn.disabled=false;btn.textContent=up?'Create account':'Sign in';
     if(error)return say(authMsg(error),true);
+    try{localStorage.setItem('expenses.seen','1')}catch(e){}
     if(data.session)startUser(data.session.user);else showAuth('in','Almost done: open the confirmation email we sent you, then sign in here.')});
 }
 function hideAuth(){const el=$('#auth');if(el)el.hidden=true}
@@ -566,7 +584,7 @@ function showHousehold(msg){let el=$('#auth');if(!el){el=document.createElement(
   if(invited&&!el.dataset.full){
     // Opened from a split group invite: skip the family question. A private household is made for this person's
     // own expenses (they can join a family later from More > Household), and the group's join screen opens next.
-    el.innerHTML=`<div class="authbox"><div class="authlogo">👥</div><h1>You're invited</h1><p class="muted">A friend invited you to split expenses in a group. Enter your name to continue.</p>
+    el.innerHTML=`<div class="authbox"><div class="authlogo">👥</div><h1>You're invited</h1><p class="muted">A friend invited you to a shared group for a trip or the home. Enter your name to continue.</p>
      <input class="field" id="hname" placeholder="Your name" maxlength="40" autocomplete="given-name" value="${esc(name.charAt(0).toUpperCase()+name.slice(1))}">
      <button class="save" id="hcreate" style="margin-top:12px">Continue</button>
      <div class="authmsg bad" role="status">${esc(msg||'')}</div>
@@ -574,7 +592,7 @@ function showHousehold(msg){let el=$('#auth');if(!el){el=document.createElement(
     const q=s=>el.querySelector(s);
     q('#hfull').onclick=()=>{el.dataset.full='1';showHousehold()};q('#hout').onclick=()=>signOut();
     q('#hcreate').onclick=async e=>{const dn=q('#hname').value.trim();if(!dn){q('.authmsg').textContent='Enter your name first';return}e.target.disabled=true;
-      const{data,error}=await supabase.rpc('create_household',{p_name:`${dn}'s expenses`,p_display_name:dn});e.target.disabled=false;
+      const{data,error}=await supabase.rpc('create_household',{p_name:`${dn}'s notebook`,p_display_name:dn});e.target.disabled=false;
       if(error){if(/already_in_household/.test(error.message)){const u=account;account=null;return startUser(u)}q('.authmsg').textContent=rpcError(error);return}
       UI.members=[];setMode('split');startHousehold(account,{id:data.id,name:data.name,join_code:data.join_code,role:'owner'})};
     return}
@@ -642,7 +660,11 @@ async function boot(){
     else if(ev==='SIGNED_IN'&&session)setTimeout(()=>startUser(session.user),0);
   });
   const{data:{session}}=await supabase.auth.getSession();
-  if(session)startUser(session.user);else showAuth('in');
+  if(session){try{localStorage.setItem('expenses.seen','1')}catch(e){}startUser(session.user);return}
+  // A new visitor sees the welcome page first; an invited friend goes straight to "Create account"; someone who
+  // has used the app on this device before goes straight to sign in.
+  let seen=false,invited=false;try{seen=!!localStorage.getItem('expenses.seen');invited=!!sessionStorage.getItem('expenses.join')}catch(e){}
+  showAuth(invited?'up':seen?'in':'welcome');
 }
 addEventListener('online',()=>{syncRefresh()});
 if('serviceWorker' in navigator&&import.meta.env.PROD)addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));
