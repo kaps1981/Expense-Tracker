@@ -601,7 +601,7 @@ function showHousehold(msg){let el=$('#auth');if(!el){el=document.createElement(
    <div class="card" style="text-align:left;margin-top:16px"><h3>Join your family</h3><div class="t2" style="white-space:normal;margin:-4px 0 8px">Ask them for the invite code (in their app under More → Household).</div>
     <input class="field" id="hcode" placeholder="Invite code" maxlength="12" autocapitalize="characters" autocomplete="off" style="text-transform:uppercase;letter-spacing:.08em"><button class="btn primary block" id="hjoin" style="margin-top:10px">Join household</button></div>
    <div class="card" style="text-align:left"><h3>Or start a new one</h3>
-    <input class="field" id="hhn" placeholder="Household name, e.g. Somani family" maxlength="40" autocomplete="off"><button class="btn block" id="hcreate" style="margin-top:10px">Create household</button></div>
+    <input class="field" id="hhn" placeholder="Household name, e.g. Our family" maxlength="40" autocomplete="off"><button class="btn block" id="hcreate" style="margin-top:10px">Create household</button></div>
    <div class="authmsg bad" role="status">${esc(msg||'')}</div>
    <button class="linkbtn" id="hout">Sign out</button></div>`;
   const q=s=>el.querySelector(s),say=m=>{q('.authmsg').textContent=m};
